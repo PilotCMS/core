@@ -242,7 +242,6 @@ class AssetPickerModal extends Component
 
             $assetsQuery = Asset::where('space_id', $this->spaceId)
                 ->when($this->folderId, fn ($q) => $q->where('folder_id', $this->folderId))
-                ->when(! $this->folderId, fn ($q) => $q->whereNull('folder_id'))
                 ->when($this->search, fn ($q) => $q->where(function ($q) {
                     $q->where('filename', 'like', "%{$this->search}%")
                         ->orWhere('display_name', 'like', "%{$this->search}%")
