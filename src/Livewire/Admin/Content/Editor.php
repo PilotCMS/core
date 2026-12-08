@@ -1119,13 +1119,14 @@ class Editor extends Component
         $this->touchPresence();
     }
 
-    public function handleOpenAssetPicker($payload = null)
+    public function handleOpenAssetPicker($payload = null, $fieldKey = null, bool $upload = false)
     {
+        $payload = $fieldKey ?? $payload;
         if ($payload === null) {
             return;
         }
         $fieldKey = is_array($payload) ? ($payload['fieldKey'] ?? $payload[0] ?? '') : $payload;
-        $upload = is_array($payload) && (bool) ($payload['upload'] ?? false);
+        $upload = is_array($payload) ? (bool) ($payload['upload'] ?? false) : $upload;
         $this->dispatch(
             'open-asset-picker',
             fieldKey: $fieldKey,
