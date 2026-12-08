@@ -28,6 +28,8 @@ class Editor extends Component
 
     public $selectedBlockId = null;
 
+    public string $canvasMode = 'preview';
+
     public $blocks = [];
 
     public $blockTypes = [];

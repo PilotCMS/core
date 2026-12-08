@@ -5,7 +5,7 @@
         savedJustNow: @entangle('savedJustNow'),
         blockLibraryOpen: @entangle('blockLibraryOpen'),
         selectedBlockId: @entangle('selectedBlockId'),
-        canvasMode: 'preview',
+        canvasMode: @entangle('canvasMode'),
         previewDevice: 'desktop',
         previewTargetOrigins: @js($this->previewTargetOrigins),
         previewFrameSources: [@js($this->previewFrameUrl), 'about:blank'],
@@ -32,8 +32,8 @@
         pendingPreviewScrollBlockId: null,
         saveState: @entangle('saveState'),
         conflictMessage: @entangle('conflictMessage'),
-        drawerOpen: @js((bool) $drawerOpen),
-        leftSidebarCollapsed: @js((bool) $leftSidebarCollapsed),
+        drawerOpen: @entangle('drawerOpen'),
+        leftSidebarCollapsed: @entangle('leftSidebarCollapsed'),
         contentSearch: '',
         expandedFolderIds: @if($content->parent_id) [{{ (int) $content->parent_id }}] @else [] @endif,
         pendingDeleteBlockId: null,
@@ -641,8 +641,9 @@
      | ───────────────────────────────────────────────────── --}}
     <div
         class="cms-editor-workspace absolute inset-x-0 top-[var(--topbar-h)] bottom-0 min-w-0 overflow-hidden"
-        style="--editor-pages-width: {{ $leftSidebarCollapsed ? '44px' : '263px' }}; --editor-inspector-width: {{ $drawerOpen ? 'var(--admin-rail-width)' : '44px' }};"
+        style="grid-template-rows: minmax(0, 1fr); --editor-pages-width: {{ $leftSidebarCollapsed ? '44px' : '263px' }}; --editor-inspector-width: {{ $drawerOpen ? 'var(--admin-rail-width)' : '44px' }};"
         x-bind:style="{
+            'grid-template-rows': 'minmax(0, 1fr)',
             '--editor-pages-width': leftCollapsed ? '44px' : '263px',
             '--editor-inspector-width': inspectorOpen ? 'var(--admin-rail-width)' : '44px',
         }"
@@ -740,7 +741,7 @@
     </aside>
 
     {{-- Center: Canvas only (header is fixed above) --}}
-    <main class="flex-1 min-w-0 flex flex-col bg-sunken relative" role="main" aria-label="Page canvas">
+    <main class="flex-1 min-h-0 min-w-0 flex flex-col bg-sunken relative" role="main" aria-label="Page canvas">
         <div x-show="canvasMode === 'preview'" x-cloak class="relative flex-1 min-h-0 overflow-hidden bg-sunken p-4">
             @if($this->previewFrameUrl)
                 <div
@@ -794,8 +795,8 @@
             </button>
         </div>
 
-        <div x-show="canvasMode === 'compose'" class="flex min-h-0 flex-1 overflow-hidden">
-        <div class="relative flex min-h-0 flex-1 flex-col items-center overflow-hidden bg-slate-100" style="background-image: url('https://www.transparenttextures.com/patterns/cubes.png');">
+        <div x-show="canvasMode === 'compose'" class="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div class="relative flex min-h-0 min-w-0 flex-1 flex-col items-center bg-slate-100" style="background-image: url('https://www.transparenttextures.com/patterns/cubes.png');">
             <div class="w-full flex justify-between items-center px-4 py-2 text-xs text-slate-400 font-mono select-none shrink-0">
                 <span x-text="previewDevice === 'desktop' ? '1280px canvas' : previewDevice === 'tablet' ? '768px canvas' : '390px canvas'">1280px canvas</span>
                 <div class="flex items-center gap-2">
@@ -804,7 +805,7 @@
                 </div>
             </div>
 
-            <div x-bind:style="`width: ${previewWidth()}`" class="h-full min-h-0 max-w-full overflow-y-auto bg-white pb-20 shadow-2xl ring-1 ring-slate-900/5 transition-[width]">
+            <div x-bind:style="`width: ${previewWidth()}`" class="min-h-0 max-w-full flex-1 overflow-y-auto bg-white pb-20 shadow-2xl ring-1 ring-slate-900/5 transition-[width]">
                 <div class="min-h-[500px] p-10 lg:p-14">
                     <h1 class="text-3xl lg:text-4xl font-bold mb-8 text-slate-900">{{ $content->name }}</h1>
 

@@ -150,13 +150,24 @@ class Index extends Component
             ]);
         }
 
+        // Folder filtering keeps the hierarchy and includes each expanded folder's pages.
+        if ($this->typeFilter === 'folder') {
+            $contents = Content::query()
+                ->with(['updater:id,name', 'creator:id,name'])
+                ->where('space_id', $this->space->id)
+                ->orderBy($this->safeSortColumn(), $this->safeSortDirection())
+                ->get();
+        }
+
         $all = $contents->keyBy('id');
 
         $byParent = $all->groupBy('parent_id');
 
         $list = [];
         $this->appendTreeRows(
-            $byParent->get($this->selectedFolderId, collect())->values(),
+            $byParent->get($this->selectedFolderId, collect())
+                ->filter(fn (Content $content): bool => $this->typeFilter !== 'folder' || $content->isFolder())
+                ->values(),
             0,
             $byParent,
             $list
@@ -299,7 +310,7 @@ class Index extends Component
 
     protected function hasFlatFilters(): bool
     {
-        return trim($this->search) !== '' || $this->typeFilter !== 'all';
+        return trim($this->search) !== '' || ! in_array($this->typeFilter, ['all', 'folder'], true);
     }
 
     protected function safeSortColumn(): string

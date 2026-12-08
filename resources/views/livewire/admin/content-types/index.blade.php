@@ -71,13 +71,14 @@
                     </flux:field>
 
                     <div class="space-y-3">
-                        <div class="flex items-center justify-between">
+                        <div class="flex min-w-0 flex-col gap-2">
                             <span class="text-xs font-bold uppercase tracking-wide text-slate-600">Fields</span>
-                            <div class="flex gap-1">
+                            <select aria-label="Add field of type" class="cms-input w-full min-w-0 max-w-full" x-on:change="if ($el.value) { $wire.addFieldOfType($el.value); $el.value = ''; }">
+                                <option value="">Add field…</option>
                                 @foreach(['text', 'textarea', 'richtext', 'image', 'reference', 'boolean'] as $fieldType)
-                                    <button type="button" wire:click="addFieldOfType('{{ $fieldType }}')" class="cms-btn cms-btn-sm cms-btn-secondary">{{ $fieldType }}</button>
+                                    <option value="{{ $fieldType }}">{{ ucfirst($fieldType) }}</option>
                                 @endforeach
-                            </div>
+                            </select>
                         </div>
 
                         @foreach($schema['fields'] ?? [] as $index => $field)
