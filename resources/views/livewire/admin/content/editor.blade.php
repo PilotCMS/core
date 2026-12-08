@@ -19,7 +19,11 @@
         previewMotion: {
             paintSettle: 48,
             crossfade: 220,
+            selectionSettle: 200,
+            focusInset: 48,
         },
+        previewFocusTimer: null,
+        previewClickedBlockId: null,
         previewSwapStage: 0,
         activePreviewFrameIndex: 0,
         previewFrameLoadingIndex: null,
@@ -29,7 +33,6 @@
         pendingPreviewPatches: {},
         pendingPreviewUrl: null,
         pendingPreviewScroll: null,
-        pendingPreviewScrollBlockId: null,
         saveState: @entangle('saveState'),
         conflictMessage: @entangle('conflictMessage'),
         drawerOpen: @entangle('drawerOpen'),
@@ -174,7 +177,9 @@
                 }
 
                 doc.querySelectorAll('[data-pilot-selected=true]').forEach((element) => {
-                    element.removeAttribute('data-pilot-selected');
+                    if (Number(element.dataset.pilotBlockId) !== Number(this.selectedBlockId)) {
+                        element.removeAttribute('data-pilot-selected');
+                    }
                 });
 
                 if (! this.selectedBlockId) {
@@ -219,7 +224,6 @@
                 return;
             }
 
-            this.pendingPreviewScrollBlockId = this.selectedBlockId ? Number(this.selectedBlockId) : null;
             this.capturePreviewScroll();
             const loadingIndex = this.activePreviewFrameIndex === 0 ? 1 : 0;
 
@@ -229,6 +233,8 @@
         },
         handlePreviewFrameLoad(index) {
             if (this.previewFrameLoadingIndex === index) {
+                // Restore the incoming document before it becomes visible.
+                this.restorePreviewScroll(index);
                 window.requestAnimationFrame(() => {
                     window.requestAnimationFrame(() => {
                         window.setTimeout(() => {
@@ -245,7 +251,6 @@
                             }, this.previewMotion.crossfade);
 
                             this.$nextTick(() => {
-                                this.restorePreviewScroll();
                                 this.syncPreviewSelection();
                             });
                         }, this.previewMotion.paintSettle);
@@ -334,57 +339,86 @@
         capturePreviewScroll() {
             this.pendingPreviewScroll = this.previewScrollPosition();
         },
+        requestPreviewFocus() {
+            window.clearTimeout(this.previewFocusTimer);
+            this.previewFocusTimer = window.setTimeout(() => {
+                this.scrollPreviewBlockIntoView();
+            }, this.previewMotion.selectionSettle);
+        },
         scrollPreviewBlockIntoView(blockId = this.selectedBlockId) {
             const targetBlockId = blockId ? Number(blockId) : null;
 
-            if (! targetBlockId) {
+            if (! targetBlockId || this.canvasMode !== 'preview') {
                 return false;
             }
 
-            this.postToPreview({
-                type: 'pilot-preview-scroll-to-block',
-                blockId: targetBlockId,
-            });
+            // A block clicked in the preview is already where the user expects it.
+            if (targetBlockId === this.previewClickedBlockId) {
+                return true;
+            }
+
+            const frame = this.activePreviewFrame();
 
             try {
-                const doc = this.activePreviewFrame()?.contentDocument;
+                const doc = frame?.contentDocument;
                 const block = doc?.querySelector(`[data-pilot-editable=block][data-pilot-block-id='${targetBlockId}']`);
 
-                if (! block) {
-                    return false;
+                if (block) {
+                    const frameWindow = frame.contentWindow;
+                    const bounds = block.getBoundingClientRect();
+                    const inset = Math.min(this.previewMotion.focusInset, frameWindow.innerHeight / 4);
+                    const bottom = frameWindow.innerHeight - inset;
+                    const visible = Math.min(bounds.bottom, bottom) - Math.max(bounds.top, inset);
+                    const comfortablyVisible = Math.min(bounds.height, bottom - inset);
+                    const oversized = bounds.height > bottom - inset;
+
+                    if ((bounds.top >= inset && bounds.bottom <= bottom)
+                        || (oversized && visible >= comfortablyVisible / 2)) {
+                        return true;
+                    }
+
+                    const delta = bounds.top < inset || oversized
+                        ? bounds.top - inset
+                        : bounds.bottom - bottom;
+                    frameWindow.scrollTo({
+                        top: Math.max(0, frameWindow.scrollY + delta),
+                        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+                    });
+
+                    return true;
                 }
-
-                block.scrollIntoView({ block: 'center', inline: 'nearest' });
-
-                return true;
             } catch (error) {
-                return false;
+                // Cross-origin preview targets use the postMessage bridge below.
             }
+
+            this.postToPreview({ type: 'pilot-preview-scroll-to-block', blockId: targetBlockId });
+
+            return false;
         },
-        restorePreviewScroll() {
-            const blockId = this.pendingPreviewScrollBlockId;
-
-            this.pendingPreviewScrollBlockId = null;
-
-            if (this.scrollPreviewBlockIntoView(blockId)) {
-                this.pendingPreviewScroll = null;
-
-                return;
-            }
-
+        restorePreviewScroll(index = this.activePreviewFrameIndex) {
             const position = this.pendingPreviewScroll;
+            const frame = index === 0 ? this.$refs.previewFramePrimary : this.$refs.previewFrameSecondary;
+
+            this.pendingPreviewScroll = null;
 
             if (! position) {
                 return;
             }
 
-            this.pendingPreviewScroll = null;
-
             try {
-                this.activePreviewFrame()?.contentWindow?.scrollTo(position.x, position.y);
+                if (frame?.contentDocument) {
+                    frame.contentWindow.scrollTo({ left: position.x, top: position.y, behavior: 'instant' });
+
+                    return;
+                }
             } catch (error) {
-                // Cross-origin preview targets cannot be scrolled directly.
+                // Restore cross-origin frames through their bridge before the crossfade.
             }
+
+            frame?.contentWindow?.postMessage({
+                type: 'pilot-preview-restore-scroll',
+                position,
+            }, new URL(frame.src, window.location.href).origin);
         },
         saveLabel() {
             if (this.conflictMessage) {
@@ -421,11 +455,15 @@
 
                 this.selectedBlockId = payload?.blockId ? Number(payload.blockId) : null;
                 this.syncPreviewSelection();
-                this.scrollPreviewBlockIntoView();
+                this.requestPreviewFocus();
             });
 
             this.$watch('selectedBlockId', () => {
                 this.rightPanelTab = 'content';
+
+                if (Number(this.selectedBlockId) !== this.previewClickedBlockId) {
+                    this.previewClickedBlockId = null;
+                }
 
                 if (this.selectedBlockId) {
                     this.openInspector();
@@ -433,7 +471,7 @@
 
                 this.$nextTick(() => {
                     this.syncPreviewSelection();
-                    this.scrollPreviewBlockIntoView();
+                    this.requestPreviewFocus();
                 });
             });
 
@@ -445,7 +483,7 @@
 
             this.$nextTick(() => {
                 this.syncPreviewSelection();
-                this.scrollPreviewBlockIntoView();
+                this.requestPreviewFocus();
             });
 
             window.addEventListener('message', (event) => {
@@ -457,7 +495,7 @@
 
                 if (event.data?.type === 'pilot-preview-ready') {
                     this.syncPreviewSelection();
-                    this.scrollPreviewBlockIntoView();
+                    this.requestPreviewFocus();
                 }
 
                 if (event.data?.type === 'pilot-preview-toggle-panels') {
@@ -469,6 +507,7 @@
                 }
 
                 if (event.data?.type === 'pilot-preview-select-block' && event.data?.blockId) {
+                    this.previewClickedBlockId = Number(event.data.blockId);
                     this.selectedBlockId = Number(event.data.blockId);
                     this.syncPreviewSelection();
                     $wire.call('setSelectedBlockFromPreview', Number(event.data.blockId));
