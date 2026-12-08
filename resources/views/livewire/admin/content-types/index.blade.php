@@ -12,6 +12,7 @@
 
     <div class="flex min-h-0 flex-1">
         <main id="content-types-scroll" class="min-w-0 overflow-y-auto p-6">
+            <div class="mb-4"><x-jaunt.data.sort-controls :options="$this->sortOptions()" label="content types" /></div>
             <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 @forelse($contentTypes as $contentType)
                     <button type="button" wire:click="edit({{ $contentType->id }})" class="rounded-lg border border-slate-200 bg-white p-5 text-left shadow-sm transition-colors hover:border-blue-300 hover:bg-blue-50/30">

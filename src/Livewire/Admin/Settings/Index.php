@@ -3,7 +3,9 @@
 namespace Pilot\Core\Livewire\Admin\Settings;
 
 use Illuminate\Contracts\View\View;
+use Livewire\Attributes\Url;
 use Livewire\Component;
+use Pilot\Core\Livewire\Concerns\WithSorting;
 use Pilot\Core\Models\CmsSetting;
 use Pilot\Core\Support\Updates\PilotUpdateChecker;
 use Pilot\Core\Support\Updates\PilotUpdateManager;
@@ -11,6 +13,14 @@ use RuntimeException;
 
 class Index extends Component
 {
+    use WithSorting;
+
+    #[Url(as: 'dir', except: 'asc')]
+    public string $sortDir = 'asc';
+
+    #[Url(as: 'sort', except: 'key')]
+    public string $sortBy = 'key';
+
     public string $defaultLocale = 'en';
 
     public bool $draftApiEnabled = true;
@@ -26,6 +36,11 @@ class Index extends Component
     public array $pilotUpdate = [];
 
     public string $pilotUpdateLog = '';
+
+    public function sortOptions(): array
+    {
+        return ['key' => 'Key', 'updated_at' => 'Last updated'];
+    }
 
     public function mount(PilotUpdateChecker $checker, PilotUpdateManager $manager): void
     {
@@ -114,9 +129,8 @@ class Index extends Component
     public function render(): View
     {
         return view('livewire.admin.settings.index', [
-            'settings' => CmsSetting::query()
-                ->whereNotIn('key', ['preview_secret'])
-                ->orderBy('key')
+            'settings' => $this->applySorting(CmsSetting::query()
+                ->whereNotIn('key', ['preview_secret']))
                 ->get(),
         ])
             ->layout('layouts.admin');

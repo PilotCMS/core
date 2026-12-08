@@ -58,18 +58,7 @@
 
                         <span class="flex-1"></span>
 
-                        <div class="flex items-center gap-2">
-                            <span class="text-2xs font-semibold uppercase tracking-[0.06em] text-tertiary">Sort</span>
-                            <div class="relative">
-                                <select wire:model.live="sortBy" class="cms-select">
-                                    <option value="updated_at">Last updated</option>
-                                    <option value="name">Name</option>
-                                    <option value="created_at">Created</option>
-                                    <option value="status">Status</option>
-                                </select>
-                                <x-jaunt.icon name="chevron-down" size="sm" class="pointer-events-none absolute right-2 top-1.5 text-tertiary" />
-                            </div>
-                        </div>
+                        <x-jaunt.data.sort-controls :options="$this->sortOptions()" label="content" />
                     </div>
 
                     <div class="cms-panel min-w-[720px]">

@@ -6,8 +6,10 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use JsonException;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
+use Pilot\Core\Livewire\Concerns\WithSorting;
 use Pilot\Core\Models\Datasource;
 use Pilot\Core\Models\DatasourceEntry;
 use Pilot\Core\Models\Space;
@@ -18,7 +20,19 @@ class Index extends Component
 {
     use WithFileUploads;
 
+    #[Url(as: 'sort', except: 'name')]
+    public string $sortBy = 'name';
+
+    #[Url(as: 'dir', except: 'asc')]
+    public string $sortDir = 'asc';
+
+    use WithSorting;
+
     public ?int $spaceId = null;
+
+    public string $entrySortBy = 'order';
+
+    public string $entrySortDir = 'asc';
 
     public string $search = '';
 
@@ -47,6 +61,11 @@ class Index extends Component
     public bool $showImportModal = false;
 
     public $importFile = null;
+
+    public function sortOptions(): array
+    {
+        return ['name' => 'Name', 'slug' => 'Slug', 'entries_count' => 'Entries', 'updated_at' => 'Last updated'];
+    }
 
     public function mount(): void
     {
@@ -333,7 +352,7 @@ class Index extends Component
     {
         $spaces = Space::query()->orderBy('name')->get();
 
-        $datasources = Datasource::query()
+        $datasourcesQuery = Datasource::query()
             ->with('space')
             ->withCount('entries')
             ->when($this->spaceId, fn ($query) => $query->where('space_id', $this->spaceId))
@@ -348,9 +367,9 @@ class Index extends Component
                                 ->orWhere('value', 'like', '%'.$this->search.'%');
                         });
                 });
-            })
-            ->orderBy('name')
-            ->get();
+            });
+
+        $datasources = $this->applySorting($datasourcesQuery)->get();
 
         return view('livewire.admin.datasources.index', [
             'spaces' => $spaces,
@@ -396,7 +415,9 @@ class Index extends Component
         }
 
         return Datasource::query()
-            ->with(['entries', 'space'])
+            ->with(['entries' => fn ($query) => $query->reorder()
+                ->orderBy(in_array($this->entrySortBy, ['order', 'key'], true) ? $this->entrySortBy : 'order', $this->entrySortDir === 'desc' ? 'desc' : 'asc')
+                ->orderBy('id', $this->entrySortDir === 'desc' ? 'desc' : 'asc'), 'space'])
             ->where('space_id', $this->spaceId)
             ->find($this->selectedDatasourceId);
     }

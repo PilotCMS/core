@@ -6,11 +6,21 @@ use App\Models\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Livewire\Attributes\Url;
 use Livewire\Component;
+use Pilot\Core\Livewire\Concerns\WithSorting;
 use Spatie\Permission\Models\Role;
 
 class Index extends Component
 {
+    use WithSorting;
+
+    #[Url(as: 'sort', except: 'name')]
+    public string $sortBy = 'name';
+
+    #[Url(as: 'dir', except: 'asc')]
+    public string $sortDir = 'asc';
+
     public string $search = '';
 
     public bool $showCreateModal = false;
@@ -32,6 +42,11 @@ class Index extends Component
     public string $editPassword = '';
 
     public string $editRoleName = '';
+
+    public function sortOptions(): array
+    {
+        return ['name' => 'Name', 'email' => 'Email', 'created_at' => 'Created'];
+    }
 
     public function openCreateUser(): void
     {
@@ -144,7 +159,7 @@ class Index extends Component
 
     public function render(): View
     {
-        $users = User::query()
+        $usersQuery = User::query()
             ->with('roles')
             ->when($this->search !== '', function ($query): void {
                 $query->where(function ($query): void {
@@ -153,9 +168,9 @@ class Index extends Component
                         ->orWhere('email', 'like', '%'.$this->search.'%')
                         ->orWhereHas('roles', fn ($query) => $query->where('name', 'like', '%'.$this->search.'%'));
                 });
-            })
-            ->orderBy('name')
-            ->get();
+            });
+
+        $users = $this->applySorting($usersQuery)->get();
 
         $roles = Role::query()
             ->with('permissions')

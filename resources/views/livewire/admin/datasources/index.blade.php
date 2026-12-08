@@ -60,6 +60,7 @@
                         </div>
                     </div>
 
+                    <div class="border-b border-subtle px-5 py-3"><x-jaunt.data.sort-controls :options="$this->sortOptions()" label="datasources" /></div>
                     <flux:table>
                         <flux:table.head>
                             <flux:table.row>
@@ -189,6 +190,8 @@
                                 <p class="mt-1 text-sm text-slate-500">Entry keys are stored in content. Labels are shown to editors.</p>
                             </div>
 
+                            <x-jaunt.data.sort-controls :options="['order' => 'Position', 'key' => 'Key']" field="entrySortBy" direction="entrySortDir" label="entries" />
+
                             @can('manage datasources')
                                 <form wire:submit="createEntry" class="space-y-3 rounded-lg border border-slate-200 p-3">
                                     <div class="grid grid-cols-1 gap-3">
@@ -244,10 +247,10 @@
 
                                                 @can('manage datasources')
                                                     <div class="flex shrink-0 items-center gap-1">
-                                                        <button type="button" wire:click="moveEntryUp({{ $entry->id }})" class="cms-iconbtn" aria-label="Move entry up" title="Move entry up">
+                                                        <button type="button" @disabled($entrySortBy !== 'order' || $entrySortDir !== 'asc') wire:click="moveEntryUp({{ $entry->id }})" class="cms-iconbtn" aria-label="Move entry up" title="Move entry up">
                                                             <x-jaunt.icon name="arrow-up" size="xs" />
                                                         </button>
-                                                        <button type="button" wire:click="moveEntryDown({{ $entry->id }})" class="cms-iconbtn" aria-label="Move entry down" title="Move entry down">
+                                                        <button type="button" @disabled($entrySortBy !== 'order' || $entrySortDir !== 'asc') wire:click="moveEntryDown({{ $entry->id }})" class="cms-iconbtn" aria-label="Move entry down" title="Move entry down">
                                                             <x-jaunt.icon name="arrow-down" size="xs" />
                                                         </button>
                                                         <button type="button" wire:click="editEntry({{ $entry->id }})" class="cms-iconbtn" aria-label="Edit entry" title="Edit entry">

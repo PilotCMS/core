@@ -46,6 +46,7 @@
                         </div>
                     </div>
 
+                    <div class="border-b border-subtle px-5 py-3"><x-jaunt.data.sort-controls :options="$this->sortOptions()" label="users" /></div>
                     <flux:table>
                         <flux:table.head>
                             <flux:table.row>

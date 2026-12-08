@@ -27,10 +27,12 @@
                 </div>
             </div>
 
+            <x-jaunt.data.sort-controls :options="$this->sortOptions()" label="activity" />
+
             <section class="cms-panel" aria-label="Activity history">
                 <div class="cms-panel-head">
                     <div>
-                        <h2 class="cms-panel-title">Recent changes</h2>
+                        <h2 class="cms-panel-title">Changes</h2>
                         <p class="mt-0.5 text-2xs text-tertiary">{{ number_format($activities->total()) }} {{ str('event')->plural($activities->total()) }}</p>
                     </div>
                 </div>

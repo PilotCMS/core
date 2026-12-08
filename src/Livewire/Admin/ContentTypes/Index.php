@@ -3,12 +3,22 @@
 namespace Pilot\Core\Livewire\Admin\ContentTypes;
 
 use Illuminate\Support\Str;
+use Livewire\Attributes\Url;
 use Livewire\Component;
+use Pilot\Core\Livewire\Concerns\WithSorting;
 use Pilot\Core\Models\BlockType;
 use Pilot\Core\Models\ContentType;
 
 class Index extends Component
 {
+    use WithSorting;
+
+    #[Url(as: 'sort', except: 'name')]
+    public string $sortBy = 'name';
+
+    #[Url(as: 'dir', except: 'asc')]
+    public string $sortDir = 'asc';
+
     public ?int $editingId = null;
 
     public string $name = '';
@@ -42,6 +52,11 @@ class Index extends Component
             'settings.preview_enabled' => ['boolean'],
             'isActive' => ['boolean'],
         ];
+    }
+
+    public function sortOptions(): array
+    {
+        return ['name' => 'Name', 'key' => 'Key', 'created_at' => 'Created', 'updated_at' => 'Last updated'];
     }
 
     public function updatedName(string $value): void
@@ -139,7 +154,7 @@ class Index extends Component
     public function render()
     {
         return view('livewire.admin.content-types.index', [
-            'contentTypes' => ContentType::query()->orderBy('name')->get(),
+            'contentTypes' => $this->applySorting(ContentType::query())->get(),
             'blockTypes' => BlockType::query()->orderBy('name')->get(),
         ])->layout('layouts.admin');
     }

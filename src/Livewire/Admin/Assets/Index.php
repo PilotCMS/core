@@ -7,6 +7,7 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
+use Pilot\Core\Livewire\Concerns\WithSorting;
 use Pilot\Core\Models\Asset;
 use Pilot\Core\Models\AssetFolder;
 use Pilot\Core\Models\AssetTag;
@@ -16,6 +17,14 @@ use Pilot\Core\Support\Cms\AssetUsageFinder;
 
 class Index extends Component
 {
+    use WithSorting;
+
+    #[Url(as: 'dir', except: 'asc')]
+    public string $sortDir = 'asc';
+
+    #[Url(as: 'sort', except: 'filename')]
+    public string $sortBy = 'filename';
+
     use WithFileUploads, WithPagination;
 
     public $spaceId = null;
@@ -35,10 +44,6 @@ class Index extends Component
     public $showNewFolderModal = false;
 
     public $newFolderName = '';
-
-    public $sortBy = 'created_at';
-
-    public $sortDir = 'desc';
 
     public string $search = '';
 
@@ -71,6 +76,11 @@ class Index extends Component
     public float $editFocalX = 50.0;
 
     public float $editFocalY = 50.0;
+
+    public function sortOptions(): array
+    {
+        return ['filename' => 'Name', 'created_at' => 'Created', 'size' => 'Size'];
+    }
 
     public function mount()
     {
@@ -249,18 +259,6 @@ class Index extends Component
         $this->resetPage();
     }
 
-    public function setSort($column)
-    {
-        if ($this->sortBy === $column) {
-            $this->sortDir = $this->sortDir === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortBy = $column;
-            $this->sortDir = 'desc';
-        }
-
-        $this->resetPage();
-    }
-
     public function render()
     {
         $space = Space::find($this->spaceId);
@@ -287,11 +285,7 @@ class Index extends Component
             }))
             ->when($this->typeFilter === 'expired', fn ($q) => $q->whereNotNull('expires_at')->where('expires_at', '<', now()));
 
-        $assets = match ($this->sortBy) {
-            'filename' => $assetsQuery->orderBy('filename', $this->sortDir)->paginate(24),
-            'size' => $assetsQuery->orderBy('size', $this->sortDir)->paginate(24),
-            default => $assetsQuery->orderBy('created_at', $this->sortDir)->paginate(24),
-        };
+        $assets = $this->applySorting($assetsQuery)->paginate(24);
 
         $folders = AssetFolder::where('space_id', $this->spaceId)
             ->whereNull('parent_id')

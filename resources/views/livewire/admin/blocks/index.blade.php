@@ -23,7 +23,7 @@
         {{-- Table card --}}
         <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             {{-- Filter bar --}}
-            <div class="flex items-center justify-between px-5 py-3 border-b border-slate-100">
+            <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-slate-100">
                 <div class="flex items-center gap-3 flex-wrap">
                     {{-- Search --}}
                     <div class="relative mr-3">
@@ -41,19 +41,7 @@
                     </div>
                 </div>
 
-                <div class="flex items-center gap-2 text-xs text-slate-400">
-                    <span class="uppercase tracking-wide font-semibold">Sort by</span>
-                    <select wire:model.live="sortBy" class="text-sm text-slate-700 border border-slate-200 rounded-md px-2 py-1 bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none">
-                        <option value="name">Name</option>
-                        <option value="key">Key</option>
-                        <option value="updated_at">Last Updated</option>
-                        <option value="created_at">Created</option>
-                    </select>
-                    <select wire:model.live="sortDir" class="text-sm text-slate-700 border border-slate-200 rounded-md px-2 py-1 bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none">
-                        <option value="asc">A → Z</option>
-                        <option value="desc">Z → A</option>
-                    </select>
-                </div>
+                <x-jaunt.data.sort-controls :options="$this->sortOptions()" label="block types" />
             </div>
 
             {{-- Table header --}}

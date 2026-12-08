@@ -2,12 +2,22 @@
 
 namespace Pilot\Core\Livewire\Admin\Blocks;
 
+use Livewire\Attributes\Url;
 use Livewire\Component;
+use Pilot\Core\Livewire\Concerns\WithSorting;
 use Pilot\Core\Models\BlockType;
 use Pilot\Core\Models\BlockTypeFolder;
 
 class Index extends Component
 {
+    use WithSorting;
+
+    #[Url(as: 'sort', except: 'name')]
+    public string $sortBy = 'name';
+
+    #[Url(as: 'dir', except: 'asc')]
+    public string $sortDir = 'asc';
+
     public $showNewFolderModal = false;
 
     public $newFolderName = '';
@@ -17,30 +27,19 @@ class Index extends Component
     /** @var string|null 'all', 'none', or folder id */
     public $folderFilter = 'all';
 
-    public $sortBy = 'name';
-
-    public $sortDir = 'asc';
-
     protected $queryString = [
         'search' => ['except' => ''],
         'folderFilter' => ['except' => 'all', 'as' => 'folder'],
-        'sortBy' => ['except' => 'name', 'as' => 'sort'],
-        'sortDir' => ['except' => 'asc', 'as' => 'dir'],
     ];
+
+    public function sortOptions(): array
+    {
+        return ['name' => 'Name', 'key' => 'Key', 'updated_at' => 'Last updated', 'created_at' => 'Created'];
+    }
 
     public function setFolderFilter($value)
     {
         $this->folderFilter = $value;
-    }
-
-    public function setSort($field)
-    {
-        if ($this->sortBy === $field) {
-            $this->sortDir = $this->sortDir === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortBy = $field;
-            $this->sortDir = 'asc';
-        }
     }
 
     public function deleteBlockType($id)
@@ -91,10 +90,7 @@ class Index extends Component
             $query->where('folder_id', $this->folderFilter);
         }
 
-        $dir = $this->sortDir === 'desc' ? 'desc' : 'asc';
-        $query->orderBy($this->sortBy, $dir);
-
-        return $query->get();
+        return $this->applySorting($query)->get();
     }
 
     public function render()

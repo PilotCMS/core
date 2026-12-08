@@ -5,9 +5,11 @@ namespace Pilot\Core\Livewire\Admin\Content;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use JsonException;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
+use Pilot\Core\Livewire\Concerns\WithSorting;
 use Pilot\Core\Models\Activity;
 use Pilot\Core\Models\Content;
 use Pilot\Core\Models\Space;
@@ -18,6 +20,14 @@ class Index extends Component
 {
     use WithFileUploads, WithPagination;
 
+    #[Url(as: 'sort', except: 'name')]
+    public string $sortBy = 'name';
+
+    #[Url(as: 'dir', except: 'asc')]
+    public string $sortDir = 'asc';
+
+    use WithSorting;
+
     public $selectedFolderId = null;
 
     /** @var array<int> Folder IDs that are currently expanded in the tree */
@@ -27,10 +37,6 @@ class Index extends Component
 
     public $typeFilter = 'all'; // all, page, folder, global
 
-    public $sortBy = 'updated_at';
-
-    public $sortDir = 'desc';
-
     public bool $showImportModal = false;
 
     public $importFile = null;
@@ -38,9 +44,12 @@ class Index extends Component
     protected $queryString = [
         'search' => ['except' => ''],
         'typeFilter' => ['except' => 'all', 'as' => 'type'],
-        'sortBy' => ['except' => 'updated_at', 'as' => 'sort'],
-        'sortDir' => ['except' => 'desc', 'as' => 'dir'],
     ];
+
+    public function sortOptions(): array
+    {
+        return ['name' => 'Name', 'updated_at' => 'Last updated', 'created_at' => 'Created', 'status' => 'Status'];
+    }
 
     public function mount($folder = null)
     {
@@ -76,16 +85,6 @@ class Index extends Component
     {
         $this->typeFilter = $type;
         $this->resetPage();
-    }
-
-    public function setSort($field)
-    {
-        if ($this->sortBy === $field) {
-            $this->sortDir = $this->sortDir === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortBy = $field;
-            $this->sortDir = 'desc';
-        }
     }
 
     public function selectFolder($folderId)
@@ -156,6 +155,7 @@ class Index extends Component
                 ->with(['updater:id,name', 'creator:id,name'])
                 ->where('space_id', $this->space->id)
                 ->orderBy($this->safeSortColumn(), $this->safeSortDirection())
+                ->orderBy('id', $this->safeSortDirection())
                 ->get();
         }
 
@@ -305,24 +305,12 @@ class Index extends Component
             $query->where('type', $this->typeFilter);
         }
 
-        return $query->orderBy($this->safeSortColumn(), $this->safeSortDirection());
+        return $this->applySorting($query);
     }
 
     protected function hasFlatFilters(): bool
     {
         return trim($this->search) !== '' || ! in_array($this->typeFilter, ['all', 'folder'], true);
-    }
-
-    protected function safeSortColumn(): string
-    {
-        return in_array($this->sortBy, ['updated_at', 'name', 'created_at', 'status'], true)
-            ? $this->sortBy
-            : 'updated_at';
-    }
-
-    protected function safeSortDirection(): string
-    {
-        return $this->sortDir === 'asc' ? 'asc' : 'desc';
     }
 
     public function render()

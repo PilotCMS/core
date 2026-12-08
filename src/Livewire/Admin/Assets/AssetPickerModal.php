@@ -2,8 +2,10 @@
 
 namespace Pilot\Core\Livewire\Admin\Assets;
 
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
+use Pilot\Core\Livewire\Concerns\WithSorting;
 use Pilot\Core\Models\Asset;
 use Pilot\Core\Models\AssetFolder;
 use Pilot\Core\Models\AssetTag;
@@ -12,7 +14,18 @@ use Pilot\Core\Support\Cms\AssetUploader;
 
 class AssetPickerModal extends Component
 {
-    use WithFileUploads;
+    use WithFileUploads, WithSorting;
+
+    #[Url(as: 'picker-sort', except: 'filename')]
+    public string $sortBy = 'filename';
+
+    #[Url(as: 'picker-dir', except: 'asc')]
+    public string $sortDir = 'asc';
+
+    public function sortOptions(): array
+    {
+        return ['filename' => 'Name', 'created_at' => 'Created', 'size' => 'Size'];
+    }
 
     public $show = false;
 
@@ -255,10 +268,10 @@ class AssetPickerModal extends Component
                     $query->where('mime', 'like', 'application/%')
                         ->orWhere('mime', 'like', 'text/%');
                 }))
-                ->orderByDesc('created_at')
+
                 ->limit(50);
 
-            $assets = $assetsQuery->get();
+            $assets = $this->applySorting($assetsQuery)->get();
         }
 
         return view('livewire.admin.assets.asset-picker-modal', [

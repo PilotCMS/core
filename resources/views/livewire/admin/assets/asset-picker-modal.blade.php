@@ -156,6 +156,7 @@
             <flux:heading size="lg">Select image</flux:heading>
         </div>
 
+        <div class="mt-4"><x-jaunt.data.sort-controls :options="$this->sortOptions()" label="image picker" /></div>
         <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
             <flux:input wire:model.live.debounce.300ms="search" placeholder="Search assets..." icon="magnifying-glass" class="flex-1" />
             <flux:select wire:model.live="typeFilter" class="sm:max-w-40">

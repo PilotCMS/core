@@ -6,12 +6,21 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
+use Pilot\Core\Livewire\Concerns\WithSorting;
 use Pilot\Core\Models\Activity;
 use Pilot\Core\Models\Block;
 use Pilot\Core\Models\Content;
 
 class Index extends Component
 {
+    use WithSorting;
+
+    #[Url(as: 'dir', except: 'asc')]
+    public string $sortDir = 'asc';
+
+    #[Url(as: 'sort', except: 'created_at')]
+    public string $sortBy = 'created_at';
+
     use WithPagination;
 
     #[Url(except: '')]
@@ -19,6 +28,11 @@ class Index extends Component
 
     #[Url(as: 'action', except: 'all')]
     public string $actionFilter = 'all';
+
+    public function sortOptions(): array
+    {
+        return ['created_at' => 'Date', 'action' => 'Action'];
+    }
 
     public function updatedSearch(): void
     {
@@ -34,7 +48,7 @@ class Index extends Component
     {
         $search = trim($this->search);
 
-        $activities = Activity::query()
+        $activitiesQuery = Activity::query()
             ->with([
                 'space',
                 'user',
@@ -65,9 +79,9 @@ class Index extends Component
                                     ->whereHas('content', fn ($contentQuery) => $contentQuery->where('name', 'like', '%'.$search.'%')));
                         });
                 });
-            })
-            ->latest()
-            ->paginate(30);
+            });
+
+        $activities = $this->applySorting($activitiesQuery)->paginate(30);
 
         return view('livewire.admin.activity.index', [
             'activities' => $activities,

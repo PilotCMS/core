@@ -229,6 +229,7 @@
 
                 <section class="space-y-3">
                     <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">Stored overrides</h3>
+                    <x-jaunt.data.sort-controls :options="$this->sortOptions()" label="settings" />
                     @if($settings->isEmpty())
                         <p class="text-sm text-slate-500">No database overrides are saved. Pilot is using environment defaults.</p>
                     @else

@@ -71,14 +71,7 @@
                     </flux:button>
                 </div>
 
-                <div class="flex items-center gap-2 text-sm text-muted-foreground">
-                    <span>Sort:</span>
-                    <div class="cms-seg" role="group" aria-label="Sort assets">
-                        <button type="button" wire:click="setSort('created_at')" class="cms-seg-btn" aria-pressed="{{ $sortBy === 'created_at' ? 'true' : 'false' }}">Date</button>
-                        <button type="button" wire:click="setSort('filename')" class="cms-seg-btn" aria-pressed="{{ $sortBy === 'filename' ? 'true' : 'false' }}">Name</button>
-                        <button type="button" wire:click="setSort('size')" class="cms-seg-btn" aria-pressed="{{ $sortBy === 'size' ? 'true' : 'false' }}">Size</button>
-                    </div>
-                </div>
+                <x-jaunt.data.sort-controls :options="$this->sortOptions()" label="assets" />
             </div>
 
             <div class="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-5 2xl:grid-cols-4" wire:key="assets-grid-{{ $assets->currentPage() }}-{{ $assets->count() }}">
