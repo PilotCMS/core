@@ -6,8 +6,10 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Pilot\Core\Livewire\Admin\Assets\AssetPickerModal;
+use Pilot\Core\Livewire\Admin\Content\Editor;
 use Pilot\Core\Models\Asset;
 use Pilot\Core\Models\AssetFolder;
+use Pilot\Core\Models\Content;
 use Pilot\Core\Models\Space;
 use Tests\TestCase;
 
@@ -29,6 +31,9 @@ class AssetPickerModalTest extends TestCase
 
         Livewire::test(AssetPickerModal::class)
             ->call('open', 'image', false, $space->id)
+            ->assertDontSeeHtml('<template x-if="viewMode')
+            ->assertSeeHtml('x-show="viewMode === \'grid\'"')
+            ->assertSeeHtml('x-show="viewMode === \'list\'"')
             ->assertSeeHtml('aria-label="Select Editorial photo"')
             ->assertSeeHtml('aria-label="Select Lodge photo"')
             ->assertDontSee('Other workspace photo')
@@ -41,5 +46,16 @@ class AssetPickerModalTest extends TestCase
             ->assertDontSeeHtml('aria-label="Select Lodge photo"')
             ->call('selectFolder', null)
             ->assertSeeHtml('aria-label="Select Lodge photo"');
+    }
+
+    public function test_named_image_picker_requests_are_forwarded_with_the_content_workspace(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $space = Space::create(['name' => 'VisitMT', 'slug' => 'visitmt']);
+        $content = Content::factory()->create(['space_id' => $space->id]);
+
+        Livewire::test(Editor::class, ['content' => $content])
+            ->dispatch('open-asset-picker', fieldKey: 'block-path:42:image', upload: true)
+            ->assertDispatchedTo(AssetPickerModal::class, 'open-asset-picker', fieldKey: 'block-path:42:image', upload: true, spaceId: $space->id);
     }
 }

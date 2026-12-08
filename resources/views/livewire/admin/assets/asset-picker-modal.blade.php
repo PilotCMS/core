@@ -193,8 +193,7 @@
             </div>
 
             <div class="max-h-[430px] flex-1 overflow-y-auto pr-1">
-                <template x-if="viewMode === 'grid'">
-                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <div x-show="viewMode === 'grid'" class="grid grid-cols-2 gap-3 sm:grid-cols-3">
                         @foreach($assets as $asset)
                             <div class="group relative overflow-hidden rounded-xl bg-card shadow-xs dark:shadow-sm outline outline-1 -outline-offset-1 outline-[color:var(--border-subtle)] transition-[box-shadow,transform] duration-fast hover:-translate-y-px hover:shadow-md dark:hover:shadow-md">
                                 <button type="button" wire:click="selectAsset({{ $asset->id }})" class="block w-full text-left focus-visible:outline-none focus-visible:shadow-ring" aria-label="Select {{ $asset->displayName() }}">
@@ -211,9 +210,7 @@
                             </div>
                         @endforeach
                     </div>
-                </template>
-                <template x-if="viewMode === 'list'">
-                    <div class="divide-y divide-subtle">
+                    <div x-show="viewMode === 'list'" x-cloak class="divide-y divide-subtle">
                         @foreach($assets as $asset)
                             <div class="flex items-center gap-2 py-2">
                                 <button type="button" wire:click="selectAsset({{ $asset->id }})" class="cms-choice-row !min-h-0 flex-1 !p-2">
@@ -228,7 +225,6 @@
                             </div>
                         @endforeach
                     </div>
-                </template>
 
                 @if($assets->isEmpty())
                     <div class="py-12 text-center text-sm text-tertiary">
