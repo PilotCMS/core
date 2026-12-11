@@ -9,6 +9,8 @@ use Pilot\Core\Livewire\Admin\Assets\AssetPickerModal;
 use Pilot\Core\Livewire\Admin\Content\Editor;
 use Pilot\Core\Models\Asset;
 use Pilot\Core\Models\AssetFolder;
+use Pilot\Core\Models\Block;
+use Pilot\Core\Models\BlockType;
 use Pilot\Core\Models\Content;
 use Pilot\Core\Models\Space;
 use Tests\TestCase;
@@ -57,5 +59,30 @@ class AssetPickerModalTest extends TestCase
         Livewire::test(Editor::class, ['content' => $content])
             ->dispatch('open-asset-picker', fieldKey: 'block-path:42:image', upload: true)
             ->assertDispatchedTo(AssetPickerModal::class, 'open-asset-picker', fieldKey: 'block-path:42:image', upload: true, spaceId: $space->id);
+    }
+
+    public function test_picked_image_is_saved_to_the_selected_block_with_its_focal_point(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $space = Space::create(['name' => 'SEMT', 'slug' => 'semt']);
+        $content = Content::factory()->create(['space_id' => $space->id]);
+        BlockType::create(['name' => 'Image', 'key' => 'image', 'schema' => ['fields' => [['key' => 'image', 'label' => 'Image', 'type' => 'image']]]]);
+        $block = Block::factory()->create(['content_id' => $content->id, 'type' => 'image', 'data' => ['image' => '']]);
+        $asset = Asset::create(['space_id' => $space->id, 'disk' => 'public', 'path' => 'selected.jpg', 'filename' => 'selected.jpg', 'mime' => 'image/jpeg', 'size' => 10]);
+
+        Livewire::test(AssetPickerModal::class)
+            ->call('open', 'image', false, $space->id)
+            ->call('selectAsset', $asset->id)
+            ->assertDispatched('asset-selected')
+            ->assertSet('show', false);
+
+        Livewire::test(Editor::class, ['content' => $content])
+            ->set('selectedBlockId', $block->id)
+            ->dispatch('asset-selected', ['fieldKey' => 'image', 'asset' => ['url' => $asset->deliveryUrl(), 'focal_x' => 25, 'focal_y' => 75]]);
+
+        $data = $block->fresh()->data;
+        $this->assertSame(Asset::toRelativeUrl($asset->deliveryUrl()), $data['image']);
+        $this->assertSame(25, (int) $data['image_focal_x']);
+        $this->assertSame(75, (int) $data['image_focal_y']);
     }
 }
