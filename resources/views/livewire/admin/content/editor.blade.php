@@ -1,11 +1,32 @@
 <div class="cms-shell h-screen w-full relative overflow-hidden selection:bg-accent-subtle selection:text-accent-text">
 <div
+    data-pilot-editor
+    wire:ignore.self
+    wire:key="editor-workspace-{{ $content->id }}"
     x-data="{
         rightPanelTab: @js((string) $rightPanelTab),
         savedJustNow: @entangle('savedJustNow'),
         blockLibraryOpen: @entangle('blockLibraryOpen'),
         selectedBlockId: @entangle('selectedBlockId'),
-        canvasMode: @entangle('canvasMode'),
+        canvasMode: @js($canvasMode),
+        localEdits: {},
+        localQueue: null,
+        localConflictDetails: null,
+        localSaving: false,
+        localSaveError: '',
+        localConflict: false,
+        localSavedAt: @js($lastSavedAt?->toISOString()),
+        blockAnnouncement: '',
+        localPreviewValues: {},
+        previewFrameRequestedAt: [performance.now(), 0],
+        previewFrameLoaded: [false, false],
+        previewDocumentReady: [false, false],
+        previewFrameReady: [false, false],
+        previewMediaIncomplete: [false, false],
+        previewBridgeReady: [false, false],
+        previewReady: false,
+        previewError: false,
+        previewLoadTimer: null,
         previewDevice: 'desktop',
         previewTargetOrigins: @js($this->previewTargetOrigins),
         previewFrameSources: [@js($this->previewFrameUrl), 'about:blank'],
@@ -33,6 +54,7 @@
         pendingPreviewPatches: {},
         pendingPreviewUrl: null,
         pendingPreviewScroll: null,
+        previewScrollPositions: [null, null],
         saveState: @entangle('saveState'),
         conflictMessage: @entangle('conflictMessage'),
         drawerOpen: @entangle('drawerOpen'),
@@ -134,6 +156,15 @@
             this.leftSidebarCollapsed = true;
             this.closeInspector();
         },
+        setPreviewDevice(device) {
+            const start = performance.now();
+            this.capturePreviewScroll();
+            this.previewDevice = device;
+            this.$nextTick(() => {
+                this.restorePreviewScroll();
+                requestAnimationFrame(() => window.PilotEditorMetrics?.record('device-change', start));
+            });
+        },
         previewWidth() {
             const desktopWidth = ! this.drawerOpen && this.leftSidebarCollapsed
                 ? 'min(100%, 1600px)'
@@ -229,9 +260,42 @@
 
             this.previewSwapStage = 1;
             this.previewFrameLoadingIndex = loadingIndex;
+            this.previewFrameLoaded[loadingIndex] = false;
+            this.previewDocumentReady[loadingIndex] = false;
+            this.previewFrameReady[loadingIndex] = false;
+            this.previewMediaIncomplete[loadingIndex] = false;
+            this.previewBridgeReady[loadingIndex] = false;
+            this.previewFrameRequestedAt[loadingIndex] = performance.now();
             this.previewFrameSources[loadingIndex] = url;
+            this.armPreviewTimeout();
+        },
+        markPreviewFrameLoaded(index) {
+            if (this.previewFrameSources[index] === 'about:blank') return;
+            const frame = index === 0 ? this.$refs.previewFramePrimary : this.$refs.previewFrameSecondary;
+            try {
+                if (frame?.contentDocument?.URL === 'about:blank') return;
+            } catch (error) {
+                // A cross-origin document is still a valid page preview.
+            }
+            this.previewFrameLoaded[index] = true;
+            this.previewDocumentReady[index] = true;
+            this.handlePreviewFrameLoad(index);
+        },
+        acceptPreviewDocument(index, mediaIncomplete = false) {
+            this.previewDocumentReady[index] = true;
+            this.previewBridgeReady[index] = true;
+            this.previewMediaIncomplete[index] = Boolean(mediaIncomplete);
+            this.handlePreviewFrameLoad(index);
         },
         handlePreviewFrameLoad(index) {
+            if (this.previewFrameSources[index] === 'about:blank') return;
+            if (this.previewFrameLoadingIndex !== null &amp;&amp; this.previewFrameLoadingIndex !== index) return;
+            if (this.previewFrameReady[index]) return;
+            this.previewFrameReady[index] = true;
+            window.PilotEditorMetrics?.record('preview-ready', this.previewFrameRequestedAt[index]);
+            clearTimeout(this.previewLoadTimer);
+            this.previewError = false;
+            this.previewReady = true;
             if (this.previewFrameLoadingIndex === index) {
                 // Restore the incoming document before it becomes visible.
                 this.restorePreviewScroll(index);
@@ -244,6 +308,7 @@
 
                             this.previewSwapStage = 2;
                             this.activePreviewFrameIndex = index;
+                            this.replayLocalPreview();
                             this.previewFrameLoadingIndex = null;
                             window.clearTimeout(this.previewSwapTimer);
                             this.previewSwapTimer = window.setTimeout(() => {
@@ -264,6 +329,7 @@
                 return;
             }
 
+            this.replayLocalPreview();
             this.$nextTick(() => {
                 this.restorePreviewScroll();
                 this.syncPreviewSelection();
@@ -294,7 +360,7 @@
                 this.finishPreviewFieldPatch(patchId, false);
             }, 350);
 
-            this.pendingPreviewPatches[patchId] = { fallbackUrl, timer };
+            this.pendingPreviewPatches[patchId] = { fallbackUrl, timer, started: performance.now() };
             this.postToPreview({
                 type: 'pilot-preview-field-patch',
                 patchId,
@@ -310,6 +376,7 @@
                 return;
             }
 
+            if (patched) window.PilotEditorMetrics?.record('edit-to-preview', pending.started);
             window.clearTimeout(pending.timer);
             delete this.pendingPreviewPatches[patchId];
 
@@ -325,7 +392,7 @@
                 const doc = frame?.contentDocument;
 
                 if (! frameWindow || ! doc) {
-                    return null;
+                    return this.previewScrollPositions[this.activePreviewFrameIndex];
                 }
 
                 return {
@@ -333,7 +400,7 @@
                     y: frameWindow.scrollY ?? doc.documentElement?.scrollTop ?? doc.body?.scrollTop ?? 0,
                 };
             } catch (error) {
-                return null;
+                return this.previewScrollPositions[this.activePreviewFrameIndex];
             }
         },
         capturePreviewScroll() {
@@ -417,10 +484,51 @@
 
             frame?.contentWindow?.postMessage({
                 type: 'pilot-preview-restore-scroll',
-                position,
+                position: { x: Number(position.x), y: Number(position.y) },
             }, new URL(frame.src, window.location.href).origin);
         },
+        editLocalField(payload) {
+            this.localPreviewValues[`${payload.blockId}:${payload.fieldKey}`] = { ...payload, started: performance.now() };
+            this.localQueue.edit(payload);
+            this.applyPreviewFieldPatch(payload);
+        },
+        flushLocalEdits() { return this.localQueue.flush(); },
+        retryLocalSave() { return this.localQueue.flush(); },
+        resolveLocalConflict(keepMine) {
+            const conflict = this.localQueue.conflict;
+            if (!keepMine &amp;&amp; conflict) {
+                const value = typeof conflict.current === 'object' ? Object.values(conflict.current ?? {})[0] ?? '' : conflict.current;
+                this.localPreviewValues[conflict.key] = { ...conflict.edit, value, started: performance.now() };
+                this.applyPreviewFieldPatch({ ...conflict.edit, value });
+                this.$dispatch('pilot-field-resolved', { ...conflict.edit, value });
+            }
+            return this.localQueue.resolveConflict(keepMine);
+        },
+        previewTimedOut() {
+            const index = this.previewFrameLoadingIndex ?? this.activePreviewFrameIndex;
+            if (this.previewDocumentReady[index] || this.previewFrameLoaded[index] || this.previewBridgeReady[index]) {
+                this.acceptPreviewDocument(index, true);
+                return;
+            }
+            this.previewError = true;
+            this.previewSwapStage = 0;
+        },
+        retryPreview() {
+            this.previewError = false;
+            this.previewFrameLoadingIndex = null;
+            this.refreshPreviewFrame(@js($this->previewFrameUrl) + '&retry=' + Date.now());
+        },
+        armPreviewTimeout() {
+            clearTimeout(this.previewLoadTimer);
+            this.previewLoadTimer = setTimeout(() => this.previewTimedOut(), 15000);
+        },
+        replayLocalPreview() {
+            Object.entries(this.localPreviewValues).filter(([key, edit]) => this.localEdits[key] || edit.started >= this.previewFrameRequestedAt[this.activePreviewFrameIndex]).forEach(([, edit]) => this.applyPreviewFieldPatch(edit));
+        },
         saveLabel() {
+            if (this.localSaveError) return this.localConflict ? 'Save conflict' : 'Save failed';
+            if (this.localSaving) return 'Saving draft…';
+            if (Object.keys(this.localEdits).length) return 'Unsaved edits';
             if (this.conflictMessage) {
                 return 'Changed elsewhere';
             }
@@ -429,13 +537,45 @@
                 return 'Saving...';
             }
 
-            return this.savedJustNow ? 'Saved just now' : 'Saved';
+            return this.localSavedAt ? 'Draft saved at ' + new Date(this.localSavedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Draft saved';
         },
         init() {
+            const listen = (target, type, handler) => {
+                target.addEventListener(type, handler);
+                this.editorCleanups ??= [];
+                this.editorCleanups.push(() => target.removeEventListener(type, handler));
+            };
+            this.localQueue = new window.PilotEditorDraftQueue({
+                save: async (edit) => {
+                    const start = performance.now();
+                    const result = await this.$wire.call('saveLocalBlockField', Number(edit.blockId), edit.fieldKey, edit.value, edit.original);
+                    window.PilotEditorMetrics?.record('save-complete', start);
+                    return result;
+                },
+                changed: (queue) => {
+                    this.localEdits = { ...queue.pending };
+                    this.localSaving = queue.saving;
+                    this.localSaveError = queue.error;
+                    this.localConflict = Boolean(queue.conflict);
+                    this.localConflictDetails = queue.conflict;
+                    this.localSavedAt = queue.savedAt ?? this.localSavedAt;
+                    this.$wire.$set('hasLocalEdits', Object.keys(queue.pending).length > 0, false);
+                },
+            });
+            this.armPreviewTimeout();
+            listen(window, 'online' , () => this.retryLocalSave());
+            listen(window, 'beforeunload', (event) => {
+                if (Object.keys(this.localEdits).length) { event.preventDefault(); event.returnValue = ''; }
+            });
+            listen(document, 'livewire:navigate', (event) => {
+                if (Object.keys(this.localEdits).length && ! confirm('Unsaved edits remain in this tab. Leave without saving them?')) event.preventDefault();
+            });
+            $wire.on('block-position-announced', (event) => { this.blockAnnouncement = event.message; });
             this.applyWorkspaceWidth();
-            window.addEventListener('resize', () => this.applyWorkspaceWidth());
+            listen(window, 'resize', () => this.applyWorkspaceWidth());
 
             $wire.on('saved', () => {
+                this.localSavedAt = new Date().toISOString();
                 this.savedJustNow = true;
                 setTimeout(() => { this.savedJustNow = false; }, 2000);
             });
@@ -447,6 +587,8 @@
             });
 
             $wire.on('preview-field-patch', (event) => {
+                const payload = Array.isArray(event) ? event[0] : event;
+                if (this.localEdits[`${payload.blockId}:${payload.fieldKey}`]) return;
                 this.applyPreviewFieldPatch(event);
             });
 
@@ -476,6 +618,9 @@
             });
 
             this.$watch('canvasMode', (mode) => {
+                if (mode === 'compose') {
+                    this.flushLocalEdits().then(() => this.$wire.$refresh());
+                }
                 if (mode === 'preview' && this.pendingPreviewUrl) {
                     this.queuePreviewFrameRefresh(this.pendingPreviewUrl);
                 }
@@ -486,16 +631,44 @@
                 this.requestPreviewFocus();
             });
 
-            window.addEventListener('message', (event) => {
+            listen(window, 'message', (event) => {
                 const allowedOrigins = [window.location.origin, ...this.previewTargetOrigins];
 
-                if (! allowedOrigins.includes(event.origin)) {
+                if (! allowedOrigins.includes(event.origin) || ! [this.$refs.previewFramePrimary?.contentWindow, this.$refs.previewFrameSecondary?.contentWindow].includes(event.source)) {
                     return;
                 }
 
+                if (event.data?.type === 'pilot-preview-document-ready') {
+                    const index = event.source === this.$refs.previewFramePrimary?.contentWindow ? 0 : 1;
+                    this.previewDocumentReady[index] = true;
+                }
+
+                if (event.data?.type === 'pilot-preview-media-status') {
+                    const index = event.source === this.$refs.previewFramePrimary?.contentWindow ? 0 : 1;
+                    this.previewMediaIncomplete[index] = Boolean(event.data.mediaIncomplete);
+                }
+
+                if (event.data?.type === 'pilot-preview-assets-failed') {
+                    // Older bridges report image failures as page failures. Keep the document usable.
+                    const index = event.source === this.$refs.previewFramePrimary?.contentWindow ? 0 : 1;
+                    this.acceptPreviewDocument(index, true);
+                }
+
+                if (event.data?.type === 'pilot-preview-scroll') {
+                    const index = event.source === this.$refs.previewFramePrimary?.contentWindow ? 0 : 1;
+                    const { x, y } = event.data.position ?? {};
+                    if (Number.isFinite(x) &amp;&amp; Number.isFinite(y)) this.previewScrollPositions[index] = { x, y };
+                }
+
                 if (event.data?.type === 'pilot-preview-ready') {
+                    const index = event.source === this.$refs.previewFramePrimary?.contentWindow ? 0
+                        : event.source === this.$refs.previewFrameSecondary?.contentWindow ? 1 : null;
+                    if (index === null) return;
+                    const initialLoad = !this.previewReady;
+                    // The bridge has rendered the page; window.load may still await unrelated scripts.
+                    this.acceptPreviewDocument(index, event.data.mediaIncomplete);
                     this.syncPreviewSelection();
-                    this.requestPreviewFocus();
+                    if (initialLoad) this.requestPreviewFocus();
                 }
 
                 if (event.data?.type === 'pilot-preview-toggle-panels') {
@@ -545,7 +718,7 @@
                 }
             });
 
-            document.addEventListener('keydown', (e) => {
+            listen(document, 'keydown', (e) => {
                 if ((e.metaKey || e.ctrlKey) && (e.code === 'Backslash' || e.key === '\\')) {
                     e.preventDefault();
                     this.togglePanels();
@@ -561,8 +734,14 @@
                     $wire.call('saveCheckpoint');
                 }
             });
+        },
+        destroy() {
+            this.editorCleanups?.forEach((cleanup) => cleanup());
+            this.localQueue?.destroy();
+            [ this.previewLoadTimer, this.previewFocusTimer, this.previewSwapTimer, this.previewRefreshTimer].forEach(clearTimeout);
         }
     }"
+    x-on:pilot-local-field.window="editLocalField($event.detail)"
     class="contents"
     aria-keyshortcuts="Meta+\ Control+\"
 >
@@ -576,12 +755,50 @@
             <a href="{{ route('admin.content.index') }}" wire:navigate class="cms-iconbtn text-tertiary hover:bg-hover hover:text-primary" title="Back to content" aria-label="Back to content">
                 <x-jaunt.icon name="arrow-left" size="sm" />
             </a>
-            <div class="min-w-0">
-                <div class="truncate text-sm font-semibold text-primary">{{ $content->name }}</div>
-                <div class="flex items-center gap-1.5 text-2xs text-tertiary">
-                    <span>{{ $content->space?->name ?? 'Space' }}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{{ $content->status === 'draft' ? 'Unpublished changes' : 'Published' }}</span>
+            <div
+                x-data="{ detailsOpen: false }"
+                x-on:mouseenter="detailsOpen = true"
+                x-on:mouseleave="if (!$el.contains(document.activeElement)) detailsOpen = false"
+                x-on:focusin="detailsOpen = true"
+                x-on:focusout="if (!$el.contains($event.relatedTarget)) detailsOpen = false"
+                x-on:keydown.escape.stop="detailsOpen = false"
+                x-on:click.outside="detailsOpen = false"
+                class="relative flex min-w-0 items-center gap-2"
+            >
+                <button
+                    type="button"
+                    x-on:click="detailsOpen = true"
+                    aria-describedby="editor-document-details"
+                    aria-label="Page details: {{ $content->name }}"
+                    class="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left text-sm font-semibold text-primary hover:bg-hover"
+                >
+                    <span class="truncate">{{ $content->name }}</span>
+                    <x-jaunt.icon name="chevron-down" size="xs" class="text-tertiary" />
+                </button>
+                <span class="sr-only" role="status" aria-live="polite" x-text="saveLabel()"></span>
+                <div
+                    x-show="localSaving || Object.keys(localEdits).length || localSaveError || conflictMessage || saveState === 'saving'"
+                    x-cloak
+                    class="flex shrink-0 items-center gap-2 text-2xs"
+                    x-bind:class="localSaveError ? 'text-danger' : (conflictMessage ? 'text-warning' : 'text-tertiary')"
+                >
+                    <span x-text="saveLabel()"></span>
+                    <button type="button" x-show="localSaveError &amp;&amp; !localConflict" x-on:click="retryLocalSave()" class="rounded-sm underline">Retry</button>
+                </div>
+                <div
+                    id="editor-document-details"
+                    x-show="detailsOpen"
+                    x-cloak
+                    role="tooltip"
+                    class="absolute left-0 top-full z-50 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-default bg-card p-3 text-xs text-primary shadow-lg"
+                >
+                    <p class="font-medium" x-text="saveLabel()">Draft saved</p>
+                    <p class="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-tertiary">
+                        <span>{{ $content->space?->name ?? 'Space' }}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{{ $content->status === 'draft' ? 'Unpublished changes' : 'Published' }}</span>
+                    </p>
+                    <p class="mt-2 border-t border-subtle pt-2 text-2xs leading-relaxed text-tertiary">Draft saves do not publish your changes.</p>
                 </div>
             </div>
         </div>
@@ -592,19 +809,14 @@
                 <button type="button" x-on:click="canvasMode = 'preview'" x-bind:aria-pressed="canvasMode === 'preview'" class="cms-seg-btn">Preview</button>
             </div>
             <div x-show="canvasMode === 'preview'" class="cms-seg hidden lg:flex" role="group" aria-label="Preview device">
-                <button type="button" x-on:click="previewDevice = 'desktop'" x-bind:aria-pressed="previewDevice === 'desktop'" class="cms-seg-btn !w-[30px] !px-0" aria-label="Desktop preview"><x-jaunt.icon name="monitor" size="sm" /></button>
-                <button type="button" x-on:click="previewDevice = 'tablet'" x-bind:aria-pressed="previewDevice === 'tablet'" class="cms-seg-btn !w-[30px] !px-0" aria-label="Tablet preview"><x-jaunt.icon name="tablet" size="sm" /></button>
-                <button type="button" x-on:click="previewDevice = 'mobile'" x-bind:aria-pressed="previewDevice === 'mobile'" class="cms-seg-btn !w-[30px] !px-0" aria-label="Mobile preview"><x-jaunt.icon name="smartphone" size="sm" /></button>
+                <button type="button" x-on:click="setPreviewDevice('desktop')" x-bind:aria-pressed="previewDevice === 'desktop'" class="cms-seg-btn !w-[30px] !px-0" aria-label="Desktop preview"><x-jaunt.icon name="monitor" size="sm" /></button>
+                <button type="button" x-on:click="setPreviewDevice('tablet')" x-bind:aria-pressed="previewDevice === 'tablet'" class="cms-seg-btn !w-[30px] !px-0" aria-label="Tablet preview"><x-jaunt.icon name="tablet" size="sm" /></button>
+                <button type="button" x-on:click="setPreviewDevice('mobile')" x-bind:aria-pressed="previewDevice === 'mobile'" class="cms-seg-btn !w-[30px] !px-0" aria-label="Mobile preview"><x-jaunt.icon name="smartphone" size="sm" /></button>
             </div>
         </div>
 
+        <div x-show="canvasMode === 'preview'" class="hidden text-xs text-tertiary lg:block" x-text="{desktop: 'Desktop · responsive', tablet: 'Tablet · 768 px', mobile: 'Mobile · 390 px'}[previewDevice]"></div>
         <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
-            <div class="hidden items-center gap-1.5 text-xs font-medium text-tertiary xl:flex" x-bind:class="conflictMessage ? 'text-warning' : ''">
-                <span x-show="conflictMessage"><x-jaunt.icon name="circle-alert" size="sm" /></span>
-                <span x-show="! conflictMessage && saveState === 'saving'"><x-jaunt.icon name="loader-circle" size="sm" class="animate-spin" /></span>
-                <span x-show="! conflictMessage && saveState !== 'saving'"><x-jaunt.icon name="circle-check" size="sm" /></span>
-                <span x-text="saveLabel()">Saved</span>
-            </div>
             <div class="relative hidden 2xl:block">
                 <select wire:model.live="selectedPreviewTargetId" class="cms-select min-w-28" aria-label="Preview target">
                     @if($this->previewTargets->isEmpty())
@@ -654,7 +866,7 @@
                     wire:click="openCheckpointModal"
                     x-cloak
                     x-show="saveState !== 'saved'"
-                    x-bind:disabled="saveState === 'saving'"
+                    x-bind:disabled="saveState === 'saving' || localSaving || Object.keys(localEdits).length > 0"
                     class="cms-btn cms-btn-primary h-9 w-full disabled:cursor-wait disabled:opacity-75"
                     title="Save checkpoint"
                 >
@@ -663,6 +875,7 @@
                 <button
                     type="button"
                     wire:click="publish"
+                    x-bind:disabled="localSaving || Object.keys(localEdits).length > 0"
                     x-show="saveState === 'saved'"
                     class="cms-btn cms-btn-primary h-9 w-full"
                 >
@@ -672,6 +885,15 @@
         </div>
     </header>
 
+    <p class="sr-only" role="status" aria-live="polite" x-text="blockAnnouncement"></p>
+    <div x-show="localSaveError" x-cloak class="fixed bottom-4 left-1/2 z-50 max-w-lg -translate-x-1/2 rounded-lg border border-default bg-card p-4 text-sm shadow-lg" role="alert">
+        <p x-text="localSaveError"></p>
+        <div x-show="localConflict" class="mt-3 space-y-2">
+            <p class="break-words text-xs text-secondary"><strong>Latest saved:</strong> <span x-text="typeof localConflictDetails?.current === 'object' ? Object.values(localConflictDetails?.current ?? {})[0] : localConflictDetails?.current"></span></p>
+            <p class="break-words text-xs text-secondary"><strong>Your edit:</strong> <span x-text="localEdits[localConflictDetails?.key]?.value"></span></p>
+            <div class="flex gap-2"><button type="button" x-on:click="resolveLocalConflict(false)" class="cms-btn cms-btn-secondary">Use latest saved</button><button type="button" x-on:click="resolveLocalConflict(true)" class="cms-btn cms-btn-primary">Keep my edit</button></div>
+        </div>
+    </div>
     {{-- ─────────────────────────────────────────────────────
      | PANEL LAYOUT STORYBOARD
      |
@@ -781,35 +1003,46 @@
 
     {{-- Center: Canvas only (header is fixed above) --}}
     <main class="flex-1 min-h-0 min-w-0 flex flex-col bg-sunken relative" role="main" aria-label="Page canvas">
-        <div x-show="canvasMode === 'preview'" x-cloak class="relative flex-1 min-h-0 overflow-hidden bg-sunken p-4">
+        <div x-show="canvasMode === 'preview'" x-cloak class="relative flex-1 min-h-0 overflow-hidden bg-sunken p-4 pb-16">
             @if($this->previewFrameUrl)
+                <div class="absolute inset-x-4 top-4 bottom-16 overflow-x-auto overflow-y-hidden">
                 <div
-                    x-bind:style="`width: ${previewWidth()}`"
-                    class="relative mx-auto h-full max-w-full transition-[width]"
+                    x-bind:style="{width: previewWidth(), maxWidth: previewDevice === 'desktop' ? '100%' : 'none'}"
+                    class="relative mx-auto h-full"
                 >
+                    <div x-show="!previewReady" class="absolute inset-0 z-30 flex items-center justify-center rounded-lg border border-default bg-card" role="status">
+                        <div class="text-center text-sm text-secondary"><div class="mx-auto mb-4 h-28 w-52 rounded-lg bg-sunken"></div><span x-text="previewError ? 'Preview could not load.' : 'Loading preview…'"></span></div>
+                    </div>
+                    <div x-show="previewSwapStage === 1 || previewError || previewMediaIncomplete[activePreviewFrameIndex]" x-cloak class="absolute left-3 top-3 z-40 rounded-lg border border-default bg-card px-3 py-2 text-xs shadow-sm" role="status">
+                        <span x-text="previewError ? (previewReady ? 'Could not refresh the preview. Your last view is preserved.' : 'Could not reach the preview page.') : (previewSwapStage === 1 ? 'Updating preview…' : 'Some images are still loading or unavailable.')"></span>
+                        <button type="button" x-show="previewError || previewMediaIncomplete[activePreviewFrameIndex]" x-on:click="retryPreview()" class="ml-2 underline" x-text="previewError ? 'Retry preview' : 'Reload preview'">Retry preview</button>
+                    </div>
                     <iframe
                         x-ref="previewFramePrimary"
-                        x-on:load="handlePreviewFrameLoad(0)"
+                        x-on:load="markPreviewFrameLoaded(0)" x-on:error="previewTimedOut()"
                         wire:ignore
                         name="pilot-cms-preview"
                         x-bind:src="previewFrameSources[0]"
                         x-bind:class="activePreviewFrameIndex === 0 ? 'z-20 opacity-100 pointer-events-auto' : 'z-10 opacity-0 pointer-events-none'"
                         x-bind:style="{ transitionDuration: `${previewMotion.crossfade}ms` }"
                         x-bind:tabindex="activePreviewFrameIndex === 0 ? 0 : -1"
+                        x-bind:aria-hidden="activePreviewFrameIndex !== 0"
                         class="absolute inset-0 h-full w-full rounded-lg border border-default bg-card shadow-lg transition-opacity ease-standard motion-reduce:transition-none"
                         title="Live preview"
                     ></iframe>
                     <iframe
                         x-ref="previewFrameSecondary"
-                        x-on:load="handlePreviewFrameLoad(1)"
+                        x-on:load="markPreviewFrameLoaded(1)" x-on:error="previewTimedOut()"
                         wire:ignore
                         x-bind:src="previewFrameSources[1]"
                         x-bind:class="activePreviewFrameIndex === 1 ? 'z-20 opacity-100 pointer-events-auto' : 'z-10 opacity-0 pointer-events-none'"
                         x-bind:style="{ transitionDuration: `${previewMotion.crossfade}ms` }"
                         x-bind:tabindex="activePreviewFrameIndex === 1 ? 0 : -1"
+                        x-bind:aria-hidden="activePreviewFrameIndex !== 1"
                         class="absolute inset-0 h-full w-full rounded-lg border border-default bg-card shadow-lg transition-opacity ease-standard motion-reduce:transition-none"
                         title="Live preview"
                     ></iframe>
+                </div>
                 </div>
             @else
                 <div class="mx-auto flex h-full max-w-2xl items-center justify-center">
@@ -826,25 +1059,25 @@
                 </div>
             @endif
 
-            <button type="button" x-on:click="blockLibraryOpen = true" class="cms-fab absolute bottom-8 left-1/2 z-50 -translate-x-1/2">
-                <x-jaunt.icon name="plus" size="sm" class="text-white" />
-                <span class="text-sm font-medium text-white">Add Block</span>
-                <div class="h-4 w-px bg-white/30"></div>
-                <span class="font-mono text-xs text-white">⌘B</span>
+            <button type="button" x-on:click="blockLibraryOpen = true" class="cms-fab absolute bottom-2 left-1/2 z-30 -translate-x-1/2">
+                <x-jaunt.icon name="plus" size="sm" />
+                <span class="text-sm font-medium">Add Block</span>
+                <span aria-hidden="true" class="h-4 w-px bg-current opacity-30"></span>
+                <span class="font-mono text-xs">⌘B</span>
             </button>
         </div>
 
         <div x-show="canvasMode === 'compose'" class="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <div class="relative flex min-h-0 min-w-0 flex-1 flex-col items-center bg-slate-100" style="background-image: url('https://www.transparenttextures.com/patterns/cubes.png');">
+        <div class="relative flex min-h-0 min-w-0 flex-1 flex-col items-center bg-sunken">
             <div class="w-full flex justify-between items-center px-4 py-2 text-xs text-slate-400 font-mono select-none shrink-0">
-                <span x-text="previewDevice === 'desktop' ? '1280px canvas' : previewDevice === 'tablet' ? '768px canvas' : '390px canvas'">1280px canvas</span>
+                <span x-text="'Compose · block outline'">Compose · block outline</span>
                 <div class="flex items-center gap-2">
                     <div class="w-2 h-2 rounded-full bg-green-400"></div>
-                    <span>Connected</span>
+                    <span>Select a block to edit its fields</span>
                 </div>
             </div>
 
-            <div x-bind:style="`width: ${previewWidth()}`" class="min-h-0 max-w-full flex-1 overflow-y-auto bg-white pb-20 shadow-2xl ring-1 ring-slate-900/5 transition-[width]">
+            <div x-bind:style="`width: ${previewWidth()}`" class="min-h-0 max-w-full flex-1 overflow-y-auto bg-white pb-20 shadow-2xl ring-1 ring-slate-900/5 ">
                 <div class="min-h-[500px] p-10 lg:p-14">
                     <h1 class="text-3xl lg:text-4xl font-bold mb-8 text-slate-900">{{ $content->name }}</h1>
 
@@ -853,6 +1086,8 @@
                             class="text-center py-24 text-slate-500 border-2 border-dashed border-slate-200 rounded-xl cursor-pointer hover:border-blue-500 hover:bg-blue-50/30 transition-colors"
                             x-on:click="blockLibraryOpen = true"
                             role="button"
+                            x-on:keydown.enter="blockLibraryOpen = true"
+                            x-on:keydown.space.prevent="blockLibraryOpen = true"
                             tabindex="0"
                         >
                             <x-jaunt.icon name="circle-plus" size="lg" class="mx-auto mb-6 text-slate-300" />
@@ -880,10 +1115,10 @@
 
             {{-- Floating Add Block button --}}
             <button type="button" x-on:click="blockLibraryOpen = true" class="cms-fab absolute bottom-8 z-50">
-                <x-jaunt.icon name="plus" size="sm" class="text-white" />
-                <span class="text-sm font-medium text-white">Add Block</span>
-                <div class="h-4 w-px bg-white/30"></div>
-                <span class="font-mono text-xs text-white">⌘B</span>
+                <x-jaunt.icon name="plus" size="sm" />
+                <span class="text-sm font-medium">Add Block</span>
+                <span aria-hidden="true" class="h-4 w-px bg-current opacity-30"></span>
+                <span class="font-mono text-xs">⌘B</span>
             </button>
         </div>
         </div>
@@ -925,7 +1160,7 @@
                     <x-jaunt.icon name="chevron-right" size="xs" class="text-slate-300 shrink-0 mx-0.5" />
                     <div class="flex items-center gap-1.5 min-w-0">
                         <span class="w-6 h-6 rounded bg-blue-50 text-blue-600 flex items-center justify-center text-xs font-bold border border-blue-100 shrink-0">{{ $bt ? strtoupper(mb_substr($bt->name, 0, 1)) : 'B' }}</span>
-                        <span class="font-bold text-slate-800 text-sm truncate">{{ $bt ? $bt->name : 'Block' }}</span>
+                        <span class="font-bold text-slate-800 text-sm truncate">{{ $bt ? \Pilot\Core\Support\Cms\BlockPresentation::for($bt)['name'] : 'Block' }}</span>
                     </div>
                 @endif
             </div>
@@ -1396,9 +1631,10 @@
             role="dialog"
             aria-modal="true"
             aria-labelledby="block-library-title"
+            x-trap.inert.noscroll="blockLibraryOpen"
             x-transition.opacity
         >
-        <button type="button" class="absolute inset-0 cursor-default" aria-label="Close block library" x-on:click="blockLibraryOpen = false"></button>
+        <div class="absolute inset-0" aria-hidden="true" x-on:click="blockLibraryOpen = false"></div>
         <div
             x-on:click.stop
             x-data="{
@@ -1435,16 +1671,17 @@
                     aria-label="Search blocks"
                     class="h-full min-w-0 flex-1 border-0 bg-transparent px-0.5 py-0 text-[15px] font-normal text-slate-800 outline-none placeholder:text-slate-500 focus:ring-0"
                 />
-                <button type="button" x-on:click="blockLibraryOpen = false" class="rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] leading-[14px] text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-700">
+                <button type="button" aria-label="Close block library" x-on:click="blockLibraryOpen = false" class="rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] leading-[14px] text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-700">
                     esc
                 </button>
             </div>
 
             <div class="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-[14px]">
                 @if($addBlockPosition === 'inside' && $addBlockParentId)
-                    <p class="mb-4 text-sm text-slate-500">Choose a block to nest inside the selected container.</p>
+                    <p class="mb-4 text-sm text-slate-500">Inserting inside the selected container.</p>
                 @endif
 
+                <p class="mb-3 text-xs text-slate-500">{{ $addBlockPosition === 'above' ? 'Inserting before the selected block' : ($addBlockPosition === 'below' ? 'Inserting after the selected block' : ($addBlockPosition === 'inside' ? 'Choose a layout below' : 'Inserting at the end of this page')) }} · layout guides show the general arrangement.</p>
                 @if($blockTypes->isEmpty())
                     <div class="flex min-h-56 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
                         <span class="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
@@ -1456,9 +1693,10 @@
                     </div>
                 @else
                     <div x-ref="blockGrid" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                        @foreach($blockTypes as $blockType)
+                        @foreach($blockTypes->sortBy(fn ($type) => \Pilot\Core\Support\Cms\BlockPresentation::sortKey($type)) as $blockType)
                         @php
-                            $blockDescription = $blockType->schema['description'] ?? '';
+                            $presentation = \Pilot\Core\Support\Cms\BlockPresentation::for($blockType);
+                            $blockDescription = $presentation['description'];
                             $blockSearchText = strtolower(trim($blockType->name.' '.$blockType->key.' '.$blockDescription));
                             $blockIcon = match ($blockType->icon) {
                                 'rectangle-stack' => 'panels-top-left',
@@ -1480,10 +1718,9 @@
                             data-block-search-text="{{ $blockSearchText }}"
                             class="group rounded-[10px] border border-slate-300 bg-white p-[15px] text-left shadow-[0_1px_1px_rgba(19,20,24,0.06),0_2px_3px_rgba(19,20,24,0.05)] dark:shadow-sm outline-none transition-[border-color,box-shadow,transform] duration-fast hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md dark:hover:shadow-md focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
                         >
-                            <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600 transition-colors group-hover:bg-blue-100">
-                                <x-jaunt.icon :name="$blockIcon" size="md" />
-                            </span>
-                            <span class="mt-2.5 block text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-slate-900">{{ $blockType->name }}</span>
+                            <span class="mb-2 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">{{ $presentation['group'] }}</span>
+                            @include('livewire.admin.content.partials.block-layout-guide', ['layout' => $presentation['layout']])
+                            <span class="mt-2.5 block text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-slate-900">{{ $presentation['name'] }}</span>
                             @if($blockDescription)
                                 <span class="mt-1 block text-xs leading-[17px] tracking-[-0.01em] text-slate-500">{{ $blockDescription }}</span>
                             @endif

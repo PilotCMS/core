@@ -168,12 +168,12 @@ $badgeVariantClasses = [
                                     class="transition-opacity duration-fast"
                                     :class="sortKey === '{{ $col['key'] }}' ? 'opacity-100 text-primary' : 'opacity-0'"
                                 >
-                                    <template x-if="!(sortKey === '{{ $col['key'] }}' && sortDir === 'desc')">
-                                        <x-jaunt.icon name="chevron-up" size="xs" />
-                                    </template>
-                                    <template x-if="sortKey === '{{ $col['key'] }}' && sortDir === 'desc'">
-                                        <x-jaunt.icon name="chevron-down" size="xs" />
-                                    </template>
+                                    <span x-show="sortDir === 'asc'" class="inline-flex">
+                                        <x-jaunt.icon name="arrow-down-a-z" size="xs" />
+                                    </span>
+                                    <span x-show="sortDir === 'desc'" x-cloak class="inline-flex">
+                                        <x-jaunt.icon name="arrow-down-z-a" size="xs" />
+                                    </span>
                                 </span>
                             @endif
                         </span>

@@ -1,4 +1,5 @@
 @php
+    $presentation = \Pilot\Core\Support\Cms\BlockPresentation::for($blockTypes[$block['type']] ?? null, $block['type']);
     $isSelected = $selectedBlockId === $block['id'];
     $blockType = $blockTypes[$block['type']] ?? null;
     $canContainBlocks = (bool) ($blockType?->schema['can_contain_blocks'] ?? false);
@@ -13,6 +14,11 @@
     ][$columnCount];
     $hasColumnSlots = in_array($block['type'], ['columns', 'grid'], true);
     $isNested = $depth > 0;
+    $controlSiblings = collect($isNested ? ($siblingBlocks ?? []) : $blocks)
+        ->filter(fn ($sibling) => ($sibling['data']['_column'] ?? null) === ($block['data']['_column'] ?? null))->values();
+    $controlPosition = $controlSiblings->search(fn ($sibling) => $sibling['id'] === $block['id']);
+    $canMoveUp = $controlPosition !== false && $controlPosition > 0;
+    $canMoveDown = $controlPosition !== false && $controlPosition < $controlSiblings->count() - 1;
     $flattenSummaryValues = function ($value, string $path = '') use (&$flattenSummaryValues): array {
         if (! is_array($value)) {
             return is_scalar($value) && trim((string) $value) !== ''
@@ -38,7 +44,7 @@
         $match = $summaryValues->first(function (array $item) use ($keys): bool {
             $path = collect(explode('.', strtolower($item['key'])));
 
-            return $path->intersect($keys)->isNotEmpty();
+            return $path->contains(fn ($part) => collect($keys)->contains(fn ($key) => str_contains($part, $key)));
         });
 
         return $match['value'] ?? null;
@@ -81,26 +87,32 @@
 <div
     wire:key="block-{{ $block['id'] }}"
     data-editor-block="{{ $block['id'] }}"
-    class="group/block relative {{ $isNested ? 'mb-3 rounded-lg border bg-white p-2 shadow-sm transition-colors' : 'mb-8 rounded-lg transition-[background-color,border-color,box-shadow,transform] duration-fast' }} {{ $isSelected ? ($isNested ? 'border-blue-300 ring-2 ring-blue-100' : 'editor-highlight') : ($isNested ? 'border-slate-200 hover:border-blue-200' : 'hover-highlight') }}"
-    @if($isSelected) data-label="{{ $blockType->name ?? $block['type'] }}" @endif
+    tabindex="0"
+    role="group"
+    aria-keyshortcuts="Alt+Shift+ArrowUp Alt+Shift+ArrowDown"
+    aria-label="{{ $presentation['name'] }} block. Alt Shift Up or Down to reorder."
+    x-on:keydown.alt.shift.arrow-up.prevent.stop="$wire.moveBlockUp({{ $block['id'] }})"
+    x-on:keydown.alt.shift.arrow-down.prevent.stop="$wire.moveBlockDown({{ $block['id'] }})"
+    class="cms-editor-block group/block relative {{ $isNested ? 'mb-3 rounded-lg border bg-white p-2 shadow-sm transition-colors' : 'mb-8 rounded-lg transition-[background-color,border-color,box-shadow,transform] duration-fast' }} {{ $isSelected ? ($isNested ? 'border-blue-300 ring-2 ring-blue-100' : 'editor-highlight') : ($isNested ? 'border-slate-200 hover:border-blue-200' : 'hover-highlight') }}"
+
 >
-    <div class="absolute right-2 top-2 z-20 flex overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm transition-opacity {{ $isSelected ? 'opacity-100' : 'opacity-0 group-hover/block:opacity-100' }}">
-        <button type="button" wire:click.stop="moveBlockUp({{ $block['id'] }})" class="cms-iconbtn !rounded-none border-r border-subtle" title="Move block up" aria-label="Move block up">
+    <div class="relative z-20 mb-1 flex w-fit max-w-full flex-wrap overflow-hidden rounded-md border border-subtle bg-card shadow-xs">
+        <button type="button" wire:click.stop="moveBlockUp({{ $block['id'] }})" @disabled(! $canMoveUp) class="cms-iconbtn !h-9 !w-9 !rounded-none border-r border-subtle disabled:opacity-35 disabled:cursor-not-allowed" title="Move block up" aria-label="Move block up">
             <x-jaunt.icon name="arrow-up" size="xs" />
         </button>
-        <button type="button" wire:click.stop="moveBlockDown({{ $block['id'] }})" class="cms-iconbtn !rounded-none border-r border-subtle" title="Move block down" aria-label="Move block down">
+        <button type="button" wire:click.stop="moveBlockDown({{ $block['id'] }})" @disabled(! $canMoveDown) class="cms-iconbtn !h-9 !w-9 !rounded-none border-r border-subtle disabled:opacity-35 disabled:cursor-not-allowed" title="Move block down" aria-label="Move block down">
             <x-jaunt.icon name="arrow-down" size="xs" />
         </button>
-        <button type="button" wire:click.stop="addBlockAbove({{ $block['id'] }})" class="cms-iconbtn !rounded-none border-r border-subtle" title="Insert above" aria-label="Insert above">
+        <button type="button" wire:click.stop="addBlockAbove({{ $block['id'] }})" class="cms-iconbtn !h-9 !w-9 !rounded-none border-r border-subtle disabled:opacity-35 disabled:cursor-not-allowed" title="Insert above" aria-label="Insert above">
             <x-jaunt.icon name="arrow-up-to-line" size="xs" />
         </button>
-        <button type="button" wire:click.stop="addBlockBelow({{ $block['id'] }})" class="cms-iconbtn !rounded-none border-r border-subtle" title="Insert below" aria-label="Insert below">
+        <button type="button" wire:click.stop="addBlockBelow({{ $block['id'] }})" class="cms-iconbtn !h-9 !w-9 !rounded-none border-r border-subtle disabled:opacity-35 disabled:cursor-not-allowed" title="Insert below" aria-label="Insert below">
             <x-jaunt.icon name="arrow-down-to-line" size="xs" />
         </button>
-        <button type="button" wire:click.stop="duplicateBlock({{ $block['id'] }})" class="cms-iconbtn !rounded-none border-r border-subtle" title="Duplicate block" aria-label="Duplicate block">
+        <button type="button" wire:click.stop="duplicateBlock({{ $block['id'] }})" class="cms-iconbtn !h-9 !w-9 !rounded-none border-r border-subtle disabled:opacity-35 disabled:cursor-not-allowed" title="Duplicate block" aria-label="Duplicate block">
             <x-jaunt.icon name="copy" size="xs" />
         </button>
-        <button type="button" wire:click.stop="deleteBlock({{ $block['id'] }})" wire:confirm="Delete this block?" class="cms-iconbtn cms-iconbtn-danger !rounded-none" title="Delete block" aria-label="Delete block">
+        <button type="button" wire:click.stop="deleteBlock({{ $block['id'] }})" wire:confirm="Delete this block?" class="cms-iconbtn cms-iconbtn-danger !h-9 !w-9 !rounded-none" title="Delete block" aria-label="Delete block">
             <x-jaunt.icon name="trash-2" size="xs" />
         </button>
     </div>
@@ -109,7 +121,7 @@
         wire:click="$set('selectedBlockId', {{ $block['id'] }})"
         class="relative z-10 cursor-pointer rounded-md transition-colors {{ $isNested ? 'px-2 py-2' : '-mx-1 px-1 py-2' }} {{ $isSelected ? 'hover:bg-blue-50/30' : 'hover:bg-slate-50/80' }}"
     >
-        <div class="flex min-h-24 items-center gap-4 rounded-md border border-subtle bg-card p-4 pr-24 shadow-xs">
+        <div class="flex min-h-24 items-center gap-4 rounded-md border border-subtle bg-card p-4 shadow-xs">
             @if($summaryImage)
                 <img src="{{ $summaryImage }}" alt="" class="h-20 w-28 shrink-0 rounded-md bg-sunken object-cover" loading="lazy" />
             @else
@@ -120,7 +132,8 @@
 
             <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-2xs font-semibold uppercase tracking-[var(--ls-caps)] text-tertiary">{{ $blockType->name ?? str($block['type'])->headline() }}</span>
+                    <span class="text-2xs font-semibold uppercase tracking-[var(--ls-caps)] text-tertiary">{{ $presentation['name'] }}</span>
+                    @if(!$summaryTitle && !$summaryText && !$summaryImage)<span class="cms-badge">Needs content</span>@endif
                     @if($isHidden)
                         <span class="cms-badge">Hidden</span>
                     @endif
@@ -167,6 +180,7 @@
                                         'blockTypes' => $blockTypes,
                                         'selectedBlockId' => $selectedBlockId,
                                         'depth' => $depth + 1,
+                                        'siblingBlocks' => $children->all(),
                                     ])
                                 @endforeach
                             </div>
@@ -198,6 +212,7 @@
                             'blockTypes' => $blockTypes,
                             'selectedBlockId' => $selectedBlockId,
                             'depth' => $depth + 1,
+                            'siblingBlocks' => $children->all(),
                         ])
                     @endforeach
                 </div>

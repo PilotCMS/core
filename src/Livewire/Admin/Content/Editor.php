@@ -50,6 +50,8 @@ class Editor extends Component
 
     public string $saveState = 'saved';
 
+    public bool $hasLocalEdits = false;
+
     public ?string $conflictMessage = null;
 
     public $lastSavedAt = null;
@@ -105,6 +107,7 @@ class Editor extends Component
     public function mount(Content $content)
     {
         $this->content = $content;
+        $this->lastSavedAt = collect([$content->updated_at, $content->allBlocks()->reorder('updated_at', 'desc')->value('updated_at')])->filter()->max();
         $this->lastKnownContentUpdatedAt = $content->updated_at?->toJSON();
         $this->loadBlocks();
         $this->lastKnownContentSyncKey = ContentSyncFingerprint::makeFromBlocks($content, $this->blocks);
@@ -452,9 +455,40 @@ class Editor extends Component
         $this->expandedRepeaterItemsByBlock[(int) $blockId][(string) $fieldKey] = is_array($expandedItems) ? $expandedItems : [];
     }
 
+    /** Save a local edit only if this field still matches the value the editor saw. */
+    public function saveLocalBlockField(int $blockId, string $fieldKey, mixed $value, mixed $original): array
+    {
+        return DB::transaction(function () use ($blockId, $fieldKey, $value, $original): array {
+            $block = Block::where('content_id', $this->content->id)->lockForUpdate()->findOrFail($blockId);
+            $field = collect(($this->blockTypes[$block->type] ?? null)?->schema['fields'] ?? [])
+                ->firstWhere('key', $fieldKey);
+            abort_unless(in_array($field['type'] ?? null, ['text', 'textarea'], true), 422);
+            abort_unless(is_string($value), 422);
+            $current = $block->data[$fieldKey] ?? '';
+            $locale = config('cms.default_locale', 'en');
+            $text = fn ($v) => (string) (is_array($v) ? ($v[$locale] ?? reset($v) ?: '') : ($v ?? ''));
+
+            if ($text($current) !== $text($original) && $text($current) !== $value) {
+                $this->skipRender();
+
+                return ['saved' => false, 'conflict' => true, 'current' => $current];
+            }
+
+            $next = ($field['translatable'] ?? false)
+                ? array_merge(is_array($current) ? $current : [], [$locale => $value])
+                : $value;
+            $selected = $this->selectedBlockId;
+            $this->updateBlock($blockId, $fieldKey, $next);
+            $this->selectedBlockId = $selected;
+            $this->skipRender();
+
+            return ['saved' => true, 'value' => $next];
+        });
+    }
+
     public function updateBlock($blockId, $fieldKey, $value)
     {
-        $block = Block::findOrFail($blockId);
+        $block = Block::where('content_id', $this->content->id)->findOrFail($blockId);
         $data = $block->data ?? [];
 
         if (($data[$fieldKey] ?? null) == $value) {
@@ -469,6 +503,7 @@ class Editor extends Component
         $this->syncReusableBlockInstances($block);
 
         $this->content->update(['updated_by' => auth()->id()]);
+        $this->content->touch();
         app(ContentLifecycle::class)->syncReferencesForBlock($this->content, $block);
 
         $this->updateLoadedBlockData((int) $blockId, $data);
@@ -481,7 +516,7 @@ class Editor extends Component
                 'preview-field-patch',
                 blockId: (int) $block->id,
                 fieldKey: (string) $fieldKey,
-                value: $value,
+                value: is_array($value) ? ($value[config('cms.default_locale', 'en')] ?? '') : $value,
                 fallbackUrl: $this->previewFrameUrl,
             );
         }
@@ -491,6 +526,9 @@ class Editor extends Component
 
     protected function isPreviewPatchableBlockField(Block $block, string $fieldKey, mixed $value): bool
     {
+        if (is_array($value) && ! array_is_list($value)) {
+            $value = $value[config('cms.default_locale', 'en')] ?? null;
+        }
         if (! is_scalar($value) && $value !== null) {
             return false;
         }
@@ -574,8 +612,6 @@ class Editor extends Component
 
     protected function moveBlock($blockId, int $direction): void
     {
-        $this->markSaving();
-
         $block = Block::where('content_id', $this->content->id)->findOrFail($blockId);
         $siblings = $this->movableSiblingsFor($block);
         $currentIndex = $siblings->search(fn (Block $sibling): bool => $sibling->id === $block->id);
@@ -590,6 +626,7 @@ class Editor extends Component
             return;
         }
 
+        $this->markSaving();
         $this->createUndoCheckpoint('Before block move', ['operation' => 'move_block', 'block_id' => $block->id]);
 
         $ordered = $siblings->values()->all();
@@ -604,6 +641,7 @@ class Editor extends Component
         $this->loadBlocks();
         $this->selectedBlockId = $block->id;
         $this->markSaved();
+        $this->dispatch('block-position-announced', message: 'Block moved to position '.($targetIndex + 1).' of '.$siblings->count().'. Undo is available.');
     }
 
     protected function movableSiblingsFor(Block $block)
@@ -1092,6 +1130,12 @@ class Editor extends Component
             return;
         }
 
+        if ($this->hasLocalEdits) {
+            $this->conflictMessage = 'Another session changed this page. Your local edits are preserved.';
+
+            return;
+        }
+
         $this->content = $freshContent;
         $this->lastKnownContentUpdatedAt = $updatedAt;
         $this->lastKnownContentSyncKey = $syncKey;
@@ -1144,6 +1188,11 @@ class Editor extends Component
         }
         $fieldKey = $payload['fieldKey'] ?? $payload[0] ?? null;
         $asset = $payload['asset'] ?? $payload[1] ?? null;
+        if (str_starts_with((string) $fieldKey, 'block-path:')) {
+            $this->skipRender();
+
+            return;
+        }
 
         if ($fieldKey && $asset && str_starts_with((string) $fieldKey, 'content-meta:')) {
             $url = is_array($asset) ? ($asset['url'] ?? '') : ($asset->url ?? '');
@@ -1169,6 +1218,7 @@ class Editor extends Component
                     $this->updateBlock($this->selectedBlockId, $fieldKey.'_focal_y', (float) $asset['focal_y']);
                 }
             }
+            $this->dispatch('block-asset-applied', blockId: (int) $this->selectedBlockId, data: Block::where('content_id', $this->content->id)->findOrFail($this->selectedBlockId)->data);
         }
     }
 

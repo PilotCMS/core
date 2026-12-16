@@ -1,4 +1,4 @@
-<flux:modal wire:model="show">
+<flux:modal wire:model="show" class="!w-[min(1100px,calc(100vw-2rem))] !max-w-none" data-pilot-picker>
     @if($editingAsset)
         <div class="pr-10">
             <flux:heading size="lg">Edit asset details</flux:heading>
@@ -144,7 +144,15 @@
         </form>
     @else
         <div
+            wire:key="picker-browser-{{ $pickerSession }}"
+            x-init="$nextTick(() => {
+                if (window.PilotEditorMetrics?.pickerStarted != null) {
+                    window.PilotEditorMetrics.record('picker-ready', window.PilotEditorMetrics.pickerStarted);
+                    window.PilotEditorMetrics.pickerStarted = null;
+                }
+            })"
             x-data="{
+                selectedAsset: null,
                 viewMode: localStorage.getItem('pilot-asset-picker-view') || @js($viewMode),
                 setViewMode(mode) {
                     this.viewMode = mode;
@@ -153,7 +161,8 @@
             }"
         >
         <div class="pr-10">
-            <flux:heading size="lg">Select image</flux:heading>
+            <flux:heading size="lg">Choose an image</flux:heading>
+            <flux:text class="mt-1">Select a tile, then choose Use image to insert it.</flux:text>
         </div>
 
         <div class="mt-4"><x-jaunt.data.sort-controls :options="$this->sortOptions()" label="image picker" /></div>
@@ -171,7 +180,9 @@
             </flux:button>
         </div>
 
-        <div class="mt-3 flex justify-end">
+        <div class="mt-3 flex items-center justify-between">
+            <span wire:loading wire:target="search,selectFolder,typeFilter,sortBy,sortDir" class="text-xs text-secondary" role="status">Loading assets…</span>
+            <span wire:loading.remove wire:target="search,selectFolder,typeFilter,sortBy,sortDir" class="text-xs text-tertiary">{{ $assets->count() }} results · refine search to find more</span>
             <div class="cms-seg" role="group" aria-label="Asset view">
                 <button type="button" x-on:click="setViewMode('grid')" class="cms-seg-btn !w-[30px] !px-0" aria-label="Grid view" x-bind:aria-pressed="viewMode === 'grid'">
                     <flux:icon.squares-2x2 class="size-4" />
@@ -183,7 +194,7 @@
         </div>
 
         <div class="mt-4 flex min-h-[300px] gap-4">
-            <div class="w-40 shrink-0 border-r border-subtle pr-4 sm:w-48">
+            <div class="w-24 shrink-0 border-r border-subtle pr-2 sm:w-48 sm:pr-4">
                 <button type="button" wire:click="selectFolder(null)" class="cms-choice-row" aria-current="{{ $folderId === null ? 'true' : 'false' }}">All</button>
                 @foreach($folders as $folder)
                     <button type="button" wire:click="selectFolder({{ $folder->id }})" class="cms-choice-row" aria-current="{{ $folderId == $folder->id ? 'true' : 'false' }}">
@@ -194,16 +205,21 @@
             </div>
 
             <div class="max-h-[430px] flex-1 overflow-y-auto pr-1">
-                    <div x-show="viewMode === 'grid'" class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <div x-show="viewMode === 'grid'" class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                         @foreach($assets as $asset)
-                            <div class="group relative overflow-hidden rounded-xl bg-card shadow-xs dark:shadow-sm outline outline-1 -outline-offset-1 outline-[color:var(--border-subtle)] transition-[box-shadow,transform] duration-fast hover:-translate-y-px hover:shadow-md dark:hover:shadow-md">
-                                <button type="button" wire:click="selectAsset({{ $asset->id }})" class="block w-full text-left focus-visible:outline-none focus-visible:shadow-ring" aria-label="Select {{ $asset->displayName() }}">
+                            <div wire:key="picker-tile-{{ $asset->id }}" x-bind:class="selectedAsset?.id === {{ $asset->id }} ? 'ring-2 ring-blue-500' : ''" class="group relative overflow-hidden rounded-xl bg-card shadow-xs dark:shadow-sm outline outline-1 -outline-offset-1 outline-[color:var(--border-subtle)] transition-[box-shadow,transform] duration-fast hover:-translate-y-px hover:shadow-md dark:hover:shadow-md">
+                                <button type="button" x-on:click="selectedAsset = @js(['id' => $asset->id, 'name' => $asset->displayName(), 'filename' => $asset->filename, 'width' => $asset->width, 'height' => $asset->height, 'mime' => $asset->mime])" x-bind:aria-pressed="selectedAsset?.id === {{ $asset->id }}" class="block w-full text-left focus-visible:outline-none focus-visible:shadow-ring" aria-label="Select {{ $asset->displayName() }}">
                                     @if($asset->isImage())
-                                        <img src="{{ $asset->thumbnailRelativeUrl() }}" alt="{{ $asset->displayName() }}" class="aspect-[4/3] w-full object-cover transition-transform duration-slow group-hover:scale-[1.015]" loading="lazy" />
+                                        <x-jaunt.data.asset-thumbnail :asset="$asset" class="aspect-[4/3] w-full" />
                                     @else
                                         <div class="flex aspect-[4/3] w-full items-center justify-center bg-sunken text-tertiary"><flux:icon.document class="size-6" /></div>
                                     @endif
-                                    <div class="truncate px-2.5 py-2.5 pr-10 text-xs font-medium text-primary" title="{{ $asset->displayName() }}">{{ $asset->displayName() }}</div>
+                                    <div class="px-2.5 py-2.5 pr-10 text-xs text-primary" title="{{ $asset->filename }}">
+                                        <div class="break-words font-medium">{{ $asset->displayName() }}</div>
+                                        <div class="mt-1 break-all text-tertiary">{{ $asset->filename }}</div>
+                                        <div class="mt-1 text-tertiary">{{ $asset->width && $asset->height ? $asset->width.' × '.$asset->height.' · ' : 'Dimensions unavailable · ' }}{{ strtoupper(pathinfo($asset->filename, PATHINFO_EXTENSION)) }}</div>
+                                    </div>
+                                    <span x-show="selectedAsset?.id === {{ $asset->id }}" x-cloak class="absolute right-2 top-2 rounded-full bg-blue-600 px-2 py-1 text-xs font-bold text-white">✓ Selected</span>
                                 </button>
                                 <button type="button" wire:click="editAsset({{ $asset->id }})" class="cms-iconbtn absolute bottom-1.5 right-1.5 bg-card text-tertiary shadow-sm hover:text-primary" aria-label="Edit {{ $asset->displayName() }} details" title="Edit asset details">
                                     <flux:icon.pencil-square class="size-4" />
@@ -214,13 +230,13 @@
                     <div x-show="viewMode === 'list'" x-cloak class="divide-y divide-subtle">
                         @foreach($assets as $asset)
                             <div class="flex items-center gap-2 py-2">
-                                <button type="button" wire:click="selectAsset({{ $asset->id }})" class="cms-choice-row !min-h-0 flex-1 !p-2">
+                                <button type="button" x-on:click="selectedAsset = @js(['id' => $asset->id, 'name' => $asset->displayName(), 'filename' => $asset->filename, 'width' => $asset->width, 'height' => $asset->height, 'mime' => $asset->mime])" x-bind:aria-pressed="selectedAsset?.id === {{ $asset->id }}" class="cms-choice-row !min-h-0 flex-1 !p-2" x-bind:class="selectedAsset?.id === {{ $asset->id }} ? 'ring-2 ring-blue-500' : ''">
                                     @if($asset->isImage())
-                                        <img src="{{ $asset->thumbnailRelativeUrl() }}" alt="" class="size-12 rounded object-cover" loading="lazy" />
+                                        <x-jaunt.data.asset-thumbnail :asset="$asset" class="size-12 shrink-0 rounded" />
                                     @else
                                         <div class="flex size-12 items-center justify-center rounded bg-sunken"><flux:icon.document class="size-6 text-tertiary" /></div>
                                     @endif
-                                    <div class="min-w-0 flex-1"><div class="truncate text-sm font-medium">{{ $asset->displayName() }}</div><div class="text-xs text-tertiary">{{ $asset->mime }}</div></div>
+                                    <div class="min-w-0 flex-1"><div class="break-words text-sm font-medium">{{ $asset->displayName() }}</div><div class="text-xs text-tertiary">{{ $asset->mime }} · {{ $asset->width ?? '—' }} × {{ $asset->height ?? '—' }}</div></div>
                                 </button>
                                 <button type="button" wire:click="editAsset({{ $asset->id }})" class="cms-iconbtn" aria-label="Edit {{ $asset->displayName() }} details"><flux:icon.pencil-square class="size-4" /></button>
                             </div>
@@ -233,6 +249,16 @@
                         <flux:button type="button" wire:click="openUpload" variant="ghost" size="sm" class="mt-3">Upload an image</flux:button>
                     </div>
                 @endif
+            </div>
+        </div>
+        <div class="mt-4 flex items-center justify-between gap-4 border-t border-subtle pt-4">
+            <div class="min-w-0 text-sm" role="status" aria-live="polite">
+                <span x-show="!selectedAsset" class="text-tertiary">No image selected</span>
+                <template x-if="selectedAsset"><div><p class="break-words font-medium text-primary" x-text="selectedAsset.filename"></p><p class="text-xs text-secondary" x-text="[selectedAsset.width &amp;&amp; selectedAsset.height ? selectedAsset.width + ' × ' + selectedAsset.height : '', selectedAsset.mime].filter(Boolean).join(' · ')"></p></div></template>
+            </div>
+            <div class="flex shrink-0 gap-2">
+                <flux:button type="button" wire:click="close" variant="ghost">Cancel</flux:button>
+                <flux:button type="button" x-on:click="$wire.selectAsset(selectedAsset.id)" x-bind:disabled="!selectedAsset" wire:loading.attr="disabled" wire:target="selectAsset" variant="primary">Use image</flux:button>
             </div>
         </div>
         </div>

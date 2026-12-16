@@ -1745,7 +1745,7 @@
         border: 1px solid transparent;
         border-radius: var(--radius-full);
         background: var(--accent);
-        color: var(--text-on-accent);
+        color: var(--text-on-accent) !important;
         padding-inline: 20px;
         font-size: 13px;
         font-weight: 500;
@@ -2310,9 +2310,9 @@ a:focus-visible:not([class*="flux"]) {
 /* Legacy editor highlight (keep for compatibility) */
 .editor-highlight { position: relative; }
 .editor-highlight::after { content: ''; position: absolute; inset: 0; border: 1.5px solid var(--border-selected); pointer-events: none; z-index: 50; }
-.editor-highlight::before { content: attr(data-label); position: absolute; top: -24px; left: -2px; background: var(--accent); color: var(--text-on-accent); font-size: 11px; padding: 2px 8px; border-radius: var(--radius-xs) var(--radius-xs) 0 0; font-weight: 500; z-index: 51; }
+.editor-highlight::before { content: none; }
 .hover-highlight { position: relative; }
-.hover-highlight:hover::after { content: ''; position: absolute; inset: 0; border: 1px dashed var(--brand-border); background: var(--brand-subtle); pointer-events: none; z-index: 40; }
+.hover-highlight:hover::after { content: ''; position: absolute; inset: 0; border: 1px dashed var(--brand-border); background: transparent; pointer-events: none; z-index: 40; }
 
 /* Admin: Flux applies display:grid to parent of [data-flux-main]; override only the app root */
 .admin-app:has(>[data-flux-main]) {
@@ -2636,4 +2636,10 @@ a:focus-visible:not([class*="flux"]) {
    including the outer cells where Flux removes padding by default. */
 .admin-app [data-flux-table] > :is(thead, tbody, tfoot) > tr > :is(th, td) {
     padding-inline: 1.25rem;
+}
+
+/* Editor context changes are immediate; motion never interpolates responsive layouts. */
+.cms-editor-block:focus-visible { outline: 2px solid var(--border-selected); outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) {
+    .cms-editor-workspace, .cms-editor-workspace *, [data-block-library], [data-block-library] *, [data-pilot-picker], [data-pilot-picker] * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

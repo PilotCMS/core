@@ -46,7 +46,7 @@ class ContentSyncFingerprint
                 'tags' => $content->tags ?? [],
                 'updated_at' => $content->updated_at?->toJSON(),
             ],
-            'blocks' => $blocks,
+            'blocks' => collect($blocks)->sortBy('id')->values()->all(),
         ]) ?: '');
     }
 

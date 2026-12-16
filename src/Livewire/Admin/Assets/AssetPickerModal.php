@@ -29,6 +29,8 @@ class AssetPickerModal extends Component
 
     public $show = false;
 
+    public int $pickerSession = 0;
+
     public $fieldKey = '';
 
     public $spaceId = null;
@@ -69,6 +71,7 @@ class AssetPickerModal extends Component
 
     public function open($fieldKey = '', bool $upload = false, $spaceId = null)
     {
+        $this->pickerSession++;
         $this->fieldKey = $fieldKey;
         $this->spaceId = $spaceId ?: Space::first()?->id;
         $this->folderId = null;
@@ -247,7 +250,7 @@ class AssetPickerModal extends Component
         $folders = collect();
         $assets = collect();
 
-        if ($this->spaceId) {
+        if ($this->show && $this->spaceId) {
             $folders = AssetFolder::where('space_id', $this->spaceId)
                 ->whereNull('parent_id')
                 ->orderBy('name')

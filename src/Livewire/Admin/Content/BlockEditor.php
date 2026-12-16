@@ -3,6 +3,7 @@
 namespace Pilot\Core\Livewire\Admin\Content;
 
 use JsonException;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Pilot\Core\Models\BlockType;
 use Pilot\Core\Models\Content;
@@ -48,6 +49,14 @@ class BlockEditor extends Component
         $this->blockType = $blockType;
         $this->data = $block['data'] ?? [];
         $this->expandedRepeaterItems = $expandedRepeaterItems;
+    }
+
+    #[On('block-asset-applied')]
+    public function showPickedAsset(int $blockId, array $data): void
+    {
+        if ((int) $this->block['id'] === $blockId) {
+            $this->data = $data;
+        }
     }
 
     public function updateField($key, $value)

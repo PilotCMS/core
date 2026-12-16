@@ -61,6 +61,9 @@ class ListSortingTest extends TestCase
         }
         foreach ([new Admin\Assets\Index, new Admin\Assets\AssetPickerModal] as $assets) {
             $assets->spaceId = $space->id;
+            if ($assets instanceof Admin\Assets\AssetPickerModal) {
+                $assets->open('image', false, $space->id);
+            }
             $this->assertSame('asc', $assets->sortDir);
             $this->assertSame(['Alpha.jpg', 'Zulu.jpg'], $assets->render()->getData()['assets']->pluck('filename')->all());
             $assets->sortDir = 'desc';
@@ -79,7 +82,11 @@ class ListSortingTest extends TestCase
             ->call('setPage', 2)->set('sortBy', 'updated_at')
             ->assertSet('paginators.page', 1)
             ->assertSet('sortDir', 'desc')->assertSet('search', 'Alpha')->assertSet('typeFilter', 'page')
-            ->assertSeeHtml('Sort content direction')->assertSee('Ascending')->assertSee('Descending');
+            ->assertSeeHtml('Sort content direction: descending. Switch to ascending')
+            ->assertSeeHtml('data-lucide="arrow-down-z-a"')
+            ->set('sortDir', 'asc')
+            ->assertSeeHtml('Sort content direction: ascending. Switch to descending')
+            ->assertSeeHtml('data-lucide="arrow-down-a-z"');
     }
 
     public function test_spaces_users_and_activity_have_ascending_defaults_and_reversible_order(): void

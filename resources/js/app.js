@@ -1,3 +1,19 @@
+import { EditorMetrics } from './editor-metrics.mjs';
+window.PilotEditorMetrics = new EditorMetrics();
+
+document.addEventListener('click', (event) => {
+    if (event.target.closest?.('[data-asset-picker-trigger]')) window.PilotEditorMetrics.pickerStarted = performance.now();
+}, true);
+
+if (window.PerformanceObserver?.supportedEntryTypes?.includes('longtask')) {
+    new PerformanceObserver(list => {
+        if (!document.querySelector('[data-pilot-editor]')) return;
+        list.getEntries().forEach(entry => window.PilotEditorMetrics.record('long-task', entry.startTime, entry.startTime + entry.duration));
+    }).observe({ type: 'longtask' });
+}
+
+import { EditorDraftQueue } from './editor-draft-queue.mjs';
+window.PilotEditorDraftQueue = EditorDraftQueue;
 import '@tailwindplus/elements';
 import { createIcons } from 'lucide';
 import { icons } from './lucide-icons';
@@ -152,7 +168,7 @@ document.addEventListener('saved', () => {
         return;
     }
 
-    showToast({ message: 'Changes autosaved' });
+    if (!document.querySelector('[data-pilot-editor]')) showToast({ message: 'Changes autosaved' });
 });
 
 document.addEventListener('error', (event) => {

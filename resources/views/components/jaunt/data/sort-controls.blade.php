@@ -7,8 +7,9 @@
             <option value="{{ $value }}">{{ $text }}</option>
         @endforeach
     </select>
-    <select wire:model.live="{{ $direction }}" class="cms-select" aria-label="Sort {{ $label }} direction">
-        <option value="asc">Ascending</option>
-        <option value="desc">Descending</option>
-    </select>
+    <x-jaunt.data.sort-direction
+        :value="$this->{$direction}"
+        :label="'Sort '.$label.' direction'"
+        wire:click="$set('{{ $direction }}', '{{ $this->{$direction} === 'asc' ? 'desc' : 'asc' }}')"
+    />
 </div>

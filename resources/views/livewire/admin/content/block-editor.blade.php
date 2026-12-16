@@ -1,4 +1,4 @@
-<div class="space-y-7">
+<div class="space-y-7" data-local-block-editor="{{ $block['id'] }}">
     @foreach($blockType->schema['fields'] ?? [] as $field)
         @php
             $rawFieldValue = $data[$field['key']] ?? '';
@@ -12,10 +12,11 @@
         @endphp
         <div class="group">
             <div class="flex items-center justify-between mb-2">
-                <label class="text-xs font-bold text-slate-600 uppercase tracking-wide">{{ $field['label'] }}</label>
+                <label for="block-field-{{ $block['id'] }}-{{ $field['key'] }}" class="text-xs font-bold text-slate-600 uppercase tracking-wide">{{ $field['label'] }} @if($field['required'] ?? false)<span class="text-red-600">(required)</span>@endif</label>
                 <span class="text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded font-mono">{{ $typeLabel }}</span>
             </div>
 
+            @if(in_array($field['type'], ['image', 'video'], true))<p class="mb-2 text-xs text-tertiary">{{ $field['help'] ?? ($field['type'] === 'video' ? 'Video plays when supplied; an image provides the still fallback.' : 'Appears in this block. Choose an image, then confirm with Use image.') }}</p>@endif
             @if($isObjectList)
                 <div class="space-y-3">
                     @foreach($rawFieldValue as $idx => $item)
@@ -57,19 +58,10 @@
                         'value' => $fieldValue,
                     ])
                 @else
-                    <input type="text"
-                        value="{{ $fieldValue }}"
-                        placeholder="{{ $field['placeholder'] ?? '' }}"
-                        wire:blur="updateField('{{ $field['key'] }}', $event.target.value)"
-                        class="w-full p-2.5 text-sm text-slate-700 bg-white border border-slate-200 rounded-lg focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none shadow-sm transition-[border-color,box-shadow,background-color] duration-fast"
-                    />
+                    @include('pilot-core::livewire.admin.content.partials.local-text-control', ['blockId' => (int) $block['id'], 'field' => $field, 'value' => $fieldValue, 'original' => $rawFieldValue])
                 @endif
             @elseif($field['type'] === 'textarea')
-                <textarea rows="{{ $field['rows'] ?? 4 }}"
-                    placeholder="{{ $field['placeholder'] ?? '' }}"
-                    wire:blur="updateField('{{ $field['key'] }}', $event.target.value)"
-                    class="w-full min-h-[80px] p-3 text-sm text-slate-700 bg-white border border-slate-200 rounded-lg focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none resize-none shadow-sm transition-[border-color,box-shadow,background-color] duration-fast"
-                >{{ $fieldValue }}</textarea>
+                @include('pilot-core::livewire.admin.content.partials.local-text-control', ['blockId' => (int) $block['id'], 'field' => $field, 'value' => $fieldValue, 'original' => $rawFieldValue])
             @elseif($field['type'] === 'richtext')
                 @include('livewire.admin.content.partials.richtext-editor', [
                     'field' => $field,
@@ -102,6 +94,7 @@
                 @endphp
                 <div
                     class="border-2 border-dashed border-slate-200 rounded-lg p-6 flex flex-col items-center justify-center text-center hover:bg-slate-50 hover:border-blue-400 cursor-pointer transition-[border-color,background-color] duration-fast group/upload"
+                    data-asset-picker-trigger
                     wire:click="$dispatch('open-asset-picker', { fieldKey: '{{ $field['key'] }}' })"
                     x-on:dragover.prevent="$el.classList.add('border-blue-400', 'bg-slate-50')"
                     x-on:dragleave.prevent="$el.classList.remove('border-blue-400', 'bg-slate-50')"
@@ -115,7 +108,7 @@
                         <div class="mb-2 rounded-lg overflow-hidden max-h-24 bg-slate-100">
                             <img src="{{ $fieldValue }}" alt="" class="max-h-24 object-cover" style="object-position: {{ $focalX }}% {{ $focalY }}%;" />
                         </div>
-                        <span class="text-xs font-medium text-slate-600 truncate max-w-full">{{ $fieldValue }}</span>
+                        <span class="text-xs font-medium text-slate-600 break-all max-w-full">{{ basename(parse_url($fieldValue, PHP_URL_PATH) ?? $fieldValue) }}</span>
                         <button
                             type="button"
                             wire:click.stop="updateField(@js($field['key']), '')"
@@ -337,10 +330,11 @@
                         </div>
                         <div>
                             <label class="mb-1.5 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Direction</label>
-                            <select wire:blur="updateContentCollectionOption(@js($field['key']), 'order_direction', $event.target.value)" class="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-sm text-slate-700 shadow-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
-                                <option value="desc" {{ $collectionConfiguration['order_direction'] === 'desc' ? 'selected' : '' }}>Descending</option>
-                                <option value="asc" {{ $collectionConfiguration['order_direction'] === 'asc' ? 'selected' : '' }}>Ascending</option>
-                            </select>
+                            <x-jaunt.data.sort-direction
+                                :value="$collectionConfiguration['order_direction']"
+                                :label="($field['label'] ?? $field['key']).' sort direction'"
+                                wire:click="updateContentCollectionOption(@js($field['key']), 'order_direction', '{{ $collectionConfiguration['order_direction'] === 'asc' ? 'desc' : 'asc' }}')"
+                            />
                         </div>
                     </div>
 
