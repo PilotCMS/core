@@ -30,6 +30,8 @@ $url = $asset->imageUrl(800, 450, [
 
 `cover` fills the requested aspect ratio and crops around the asset focal point. `contain` preserves the complete image within the requested bounds. Pilot does not enlarge source images by default.
 
+Requests exceeding the configured width, height or total pixel limits are scaled down proportionally, rounded down to whole pixels, and served normally. For example, with the default limits, `size=4118x659` becomes `4096x655`. Normalized dimensions are used for the variant cache key. Malformed dimensions and invalid transformation options are still rejected.
+
 `auto` negotiates AVIF or WebP from the request's `Accept` header and otherwise preserves PNG or returns JPEG. Generated variants are cached on the asset's configured filesystem disk under `assets/transforms`.
 
 ## Configuration
