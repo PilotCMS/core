@@ -31,14 +31,17 @@ readonly class AssetImageTransformation
         $maxHeight = max(1, (int) config('cms.images.max_height', 4096));
         $maxPixels = max(1, (int) config('cms.images.max_pixels', 16777216));
 
-        Validator::make(compact('width', 'height'), [
-            'width' => ['integer', "max:{$maxWidth}"],
-            'height' => ['integer', "max:{$maxHeight}"],
-        ])->after(function ($validator) use ($width, $height, $maxPixels): void {
-            if ($width * $height > $maxPixels) {
-                $validator->errors()->add('size', 'The requested image contains too many pixels.');
-            }
-        })->validate();
+        // Scale the requested crop together so large displays keep the same
+        // framing without exceeding the processing bounds. Each side must
+        // also fit the pixel budget when the other side rounds down to one.
+        $scale = min(
+            1,
+            min($maxWidth, $maxPixels) / $width,
+            min($maxHeight, $maxPixels) / $height,
+            sqrt($maxPixels / ($width * $height)),
+        );
+        $width = max(1, (int) floor($width * $scale));
+        $height = max(1, (int) floor($height * $scale));
 
         $format = self::resolveFormat(
             $input['format'] ?? 'auto',
