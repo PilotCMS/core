@@ -82,6 +82,7 @@ class PilotCoreServiceProvider extends ServiceProvider
         $components = [
             'dashboard' => Dashboard::class,
             'command-palette' => CommandPalette::class,
+            'activity' => \Pilot\Core\Livewire\Admin\Activity\Index::class,
             'assets' => Index::class,
             'assets.asset-picker-modal' => AssetPickerModal::class,
             'blocks' => \Pilot\Core\Livewire\Admin\Blocks\Index::class,
