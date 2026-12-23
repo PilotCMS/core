@@ -5,6 +5,7 @@ namespace Pilot\Core\Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Pilot\Core\Livewire\Admin\Content\Editor;
 use Pilot\Core\Models\Block;
 use Pilot\Core\Models\BlockType;
@@ -55,6 +56,37 @@ class EditorReliabilityTest extends TestCase
             ->assertReturned(['saved' => true, 'value' => ['en' => 'Latest', 'fr' => 'Conserver']]);
         $this->assertSame('After', $block->fresh()->data['hero_headline']);
         $this->assertSame('draft', $content->fresh()->status);
+    }
+
+    #[DataProvider('pageImageSelections')]
+    public function test_page_level_image_selection_replaces_the_image_and_preserves_other_metadata(string $url, string $expected): void
+    {
+        [$content] = $this->editorFixture();
+        $content->update(['meta' => [
+            'hero_image' => '/assets/1/original.jpg',
+            'summary' => 'Keep this description',
+        ]]);
+
+        Livewire::test(Editor::class, ['content' => $content->fresh()])
+            ->call('handleAssetSelected', [
+                'fieldKey' => 'content-meta:hero_image',
+                'asset' => ['url' => $url],
+            ])
+            ->assertHasNoErrors()
+            ->assertSet('saveState', 'saved');
+
+        $this->assertSame($expected, $content->fresh()->meta['hero_image']);
+        $this->assertSame('Keep this description', $content->fresh()->meta['summary']);
+        $this->assertSame('draft', $content->fresh()->status);
+    }
+
+    public static function pageImageSelections(): array
+    {
+        return [
+            'native image' => ['/assets/42/replacement.jpg?v=new-version', '/assets/42/replacement.jpg?v=new-version'],
+            'absolute local image' => ['http://localhost/assets/42/replacement.jpg?v=new-version', '/assets/42/replacement.jpg?v=new-version'],
+            'external image' => ['https://images.example.test/replacement.jpg?width=1600', 'https://images.example.test/replacement.jpg?width=1600'],
+        ];
     }
 
     public function test_same_field_conflicts_are_recoverable_without_overwriting_the_other_session(): void
