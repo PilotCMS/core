@@ -1197,7 +1197,7 @@ class Editor extends Component
         if ($fieldKey && $asset && str_starts_with((string) $fieldKey, 'content-meta:')) {
             $url = is_array($asset) ? ($asset['url'] ?? '') : ($asset->url ?? '');
             $this->updateContentMeta(
-                str_after((string) $fieldKey, 'content-meta:'),
+                Str::after((string) $fieldKey, 'content-meta:'),
                 Asset::toRelativeUrl($url),
             );
 
