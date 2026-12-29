@@ -5,6 +5,7 @@ namespace Pilot\Core\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Pilot\Core\Models\Asset;
+use Pilot\Core\Support\Cms\AssetImageDelivery;
 use Pilot\Core\Support\Cms\AssetImageTransformation;
 use Pilot\Core\Support\Cms\AssetImageTransformer;
 use Symfony\Component\HttpFoundation\Response;
@@ -16,6 +17,7 @@ class AssetImageController
         Asset $asset,
         string $filename,
         AssetImageTransformer $transformer,
+        AssetImageDelivery $delivery,
     ): Response {
         abort_unless($asset->isImage() && $asset->mime !== 'image/svg+xml' && $asset->hasConfiguredDisk(), 404);
         abort_unless(hash_equals($asset->filename, $filename), 404);
@@ -39,7 +41,7 @@ class AssetImageController
                 ]);
             }
 
-            return $disk->response($asset->path, $asset->filename, [
+            return $delivery->respond($request, $asset->disk, $asset->path, $asset->filename, [
                 'Cache-Control' => config('cms.images.cache_control'),
                 'Content-Type' => $asset->mime,
                 'ETag' => $etag,
@@ -58,11 +60,17 @@ class AssetImageController
             ]);
         }
 
-        return $disk->response($variant->path, pathinfo($asset->filename, PATHINFO_FILENAME).'.'.pathinfo($variant->path, PATHINFO_EXTENSION), [
-            'Cache-Control' => config('cms.images.cache_control'),
-            'Content-Type' => $variant->mime,
-            'ETag' => $variant->etag,
-            'Vary' => 'Accept',
-        ]);
+        return $delivery->respond(
+            $request,
+            $asset->disk,
+            $variant->path,
+            pathinfo($asset->filename, PATHINFO_FILENAME).'.'.pathinfo($variant->path, PATHINFO_EXTENSION),
+            [
+                'Cache-Control' => config('cms.images.cache_control'),
+                'Content-Type' => $variant->mime,
+                'ETag' => $variant->etag,
+                'Vary' => 'Accept',
+            ],
+        );
     }
 }

@@ -1,0 +1,23 @@
+# Include inside the Pilot CMS server block.
+# Replace PILOT_PUBLIC_STORAGE with the absolute storage/app/public path.
+# Add this line to the existing PHP location so image accel can fail closed:
+#     fastcgi_param HTTP_X_PILOT_ACCEL 1;
+
+location ^~ /storage/ {
+    try_files $uri @pilot_storage_fallback;
+    add_header Cache-Control "public, max-age=300";
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    access_log off;
+}
+
+# Missing /storage files, including legacy /m/ transforms, go back to PHP.
+location @pilot_storage_fallback {
+    rewrite ^ /index.php?$query_string last;
+}
+
+location ^~ /internal-pilot-assets/ {
+    internal;
+    alias PILOT_PUBLIC_STORAGE/;
+}
