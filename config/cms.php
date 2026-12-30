@@ -22,6 +22,8 @@ return [
         'default_quality' => (int) env('PILOT_IMAGE_QUALITY', 80),
         'allow_upscale' => env('PILOT_IMAGE_ALLOW_UPSCALE', false),
         'cache_control' => env('PILOT_IMAGE_CACHE_CONTROL', 'public, max-age=31536000, immutable'),
+        // Empty keeps PHP streaming. Set to /internal-pilot-assets after nginx is ready.
+        'accel_redirect' => env('PILOT_IMAGE_ACCEL_REDIRECT'),
     ],
     'default_locale' => env('CMS_DEFAULT_LOCALE', env('APP_LOCALE', 'en')),
     'auto_revision_retention' => (int) env('CMS_AUTO_REVISION_RETENTION', 30),

@@ -47,9 +47,16 @@ PILOT_IMAGE_MAX_PIXELS=16777216
 PILOT_IMAGE_QUALITY=80
 PILOT_IMAGE_ALLOW_UPSCALE=false
 PILOT_IMAGE_CACHE_CONTROL="public, max-age=31536000, immutable"
+# PILOT_IMAGE_ACCEL_REDIRECT=/internal-pilot-assets
 ```
 
 The URL generator is resolved through `Pilot\Core\Contracts\AssetImageUrlGenerator`. A deployment can register another configured driver, such as an edge image service, without changing application templates.
+
+## nginx delivery
+
+`GET /assets/{id}/{filename}` stays in PHP for lookup, version redirects, `Accept` negotiation, first-time generation, and missing-file 404s. After a local public-disk file exists, Pilot can hand the bytes to nginx with `X-Accel-Redirect`.
+
+Leave `PILOT_IMAGE_ACCEL_REDIRECT` empty for local servers and tests. See [nginx media delivery](nginx-media-delivery.md) for the production nginx, permission, and handshake requirements.
 
 ## Laravel frontends
 
